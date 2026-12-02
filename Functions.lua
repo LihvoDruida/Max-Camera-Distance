@@ -3201,7 +3201,54 @@ function Functions:OpenActionCamSettings()
     return false
 end
 
+-- cameraZoomSpeed is a persistent client CVar that LibCamera temporarily lowers
+-- for smooth transitions. An interrupted transition (reload, disconnect, crash,
+-- a restore rejected during combat lockdown) could leave it at a tiny value in
+-- Config.wtf, which made the plain mouse-wheel zoom appear dead even with every
+-- addon disabled. Below this speed the native wheel zoom is unusable, and MCD's
+-- own setting never goes lower, so such a value is treated as damage.
+Functions.MIN_SANE_ZOOM_SPEED = 1
+
+function Functions:RepairCameraZoomSpeed()
+    ResolveOptionalLibs()
+    local store = ns.Database and ns.Database.GetGlobalStore and ns.Database:GetGlobalStore() or nil
+    if LibCamera and LibCamera.SetZoomSpeedStore then
+        LibCamera:SetZoomSpeedStore(store)
+    end
+    if LibCamera and LibCamera.GetPendingZoomSpeed and LibCamera:GetPendingZoomSpeed() then
+        -- This session still owns an override; LibCamera restores it itself.
+        return false
+    end
+    if not Compat.HasCVar or not Compat.HasCVar("cameraZoomSpeed") then return false end
+
+    local current = Compat.SafeGetCVarNumber and Compat.SafeGetCVarNumber("cameraZoomSpeed") or nil
+    local target = store and tonumber(store.pendingZoomSpeed) or nil
+    if target and target < Functions.MIN_SANE_ZOOM_SPEED then target = nil end
+    if not target and current and current < Functions.MIN_SANE_ZOOM_SPEED then
+        target = (Compat.SafeGetCVarNumberDefault and Compat.SafeGetCVarNumberDefault("cameraZoomSpeed")) or 20
+    end
+    if store then store.pendingZoomSpeed = nil end
+    if not target or (current and math_abs(current - target) < 0.0001) then return false end
+
+    if Compat.SafeSetCVar and Compat.SafeSetCVar("cameraZoomSpeed", target) then
+        Functions:SendMessage(string.format(L["MSG_ZOOM_SPEED_REPAIRED"]
+            or "Camera zoom speed was left at %s by an interrupted transition; restored to %s.",
+            tostring(current), tostring(target)))
+        return true
+    end
+    -- Could not write now (e.g. locked down): keep it for the next attempt.
+    if store then store.pendingZoomSpeed = target end
+    return false
+end
+
 function Functions:PrepareForLogout()
+    -- Put cameraZoomSpeed back before the client saves Config.wtf. If the write
+    -- is refused, LibCamera keeps the original in SavedVariables for next login.
+    ResolveOptionalLibs()
+    if LibCamera and LibCamera.StopZooming then
+        pcall(LibCamera.StopZooming, LibCamera, true)
+    end
+
     -- Temporary ActionCam values should never become the next session's client
     -- defaults simply because the player logged out while the feature was on.
     -- Keep the profile preference, release only the runtime ownership. The next
@@ -3357,7 +3404,7 @@ function Functions:ShouldApplyOptionImmediately(key)
             and combatContext == COMBAT_CONTEXT_BY_DISTANCE_KEY[key]
             and GetDistancePresetId(db, key) == "manual"
     elseif key == "maxZoomFactor" then
-        return not (db.autoCombatZoom or db.autoMountZoom) and GetDistancePresetId(db, key) == "manual"
+        return not Functions:SmartZoomOwnsCap(db) and GetDistancePresetId(db, key) == "manual"
     elseif key == "cameraIndirectOffset" then
         return true
     elseif DISTANCE_PRESET_BINDINGS[key] then
@@ -3369,7 +3416,7 @@ function Functions:ShouldApplyOptionImmediately(key)
             end
         end
         if distanceKey == "maxZoomFactor" then
-            return not (db.autoCombatZoom or db.autoMountZoom)
+            return not Functions:SmartZoomOwnsCap(db)
         elseif distanceKey == "minZoomFactor" then
             return state == ZOOM_STATE_NONE and db.autoCombatZoom
         elseif distanceKey == "mountZoomFactor" then
@@ -3381,6 +3428,28 @@ function Functions:ShouldApplyOptionImmediately(key)
     end
 
     return true
+end
+
+-- The maximum-distance cap Smart Zoom applies for a state. By default Smart
+-- Zoom moves only the CURRENT distance and leaves the cap at the player's Max
+-- Distance: lowering the cap to each activity's distance locked players out of
+-- zooming further, overrode other addons/game settings that own the cap, and
+-- left a short cap behind in Config.wtf once MCD was disabled (Retail 12.x has
+-- no game setting left to raise it again). The old behaviour is opt-in.
+function Functions:SmartZoomOwnsCap(db)
+    return db and (db.autoCombatZoom or db.autoMountZoom) and db.smartZoomLimitsMaxDistance and true or false
+end
+
+function Functions:GetSmartZoomCapYards(db, targetYards)
+    if not db or db.smartZoomLimitsMaxDistance then
+        return targetYards
+    end
+    local maxYards = (ns.Database and ns.Database.DEFAULTS and ns.Database.DEFAULTS.MAX_POSSIBLE_DISTANCE)
+        or (Compat.MAX_CAMERA_YARDS or (USES_MODERN_API and 39 or 50))
+    local userMax = GetDistanceValue(db, "maxZoomFactor") or db.maxZoomFactor or maxYards
+    -- Never below the player's Max Distance; an activity distance configured
+    -- beyond it still raises the cap so that activity stays reachable.
+    return math.max(userMax, tonumber(targetYards) or 0)
 end
 
 function Functions:UpdateSmartZoomState(event)
@@ -3397,6 +3466,7 @@ function Functions:UpdateSmartZoomState(event)
     local previousState = currentZoomState
     local previousCombatContext = lastCombatContext
     local newState, targetYards, snapshot = ComputeDesiredState(db)
+    local capYards = Functions:GetSmartZoomCapYards(db, targetYards)
     local transitionTime = db.zoomTransitionTime or 0.5
 
     if CameraStateController and CameraStateController.SetState then
@@ -3411,7 +3481,7 @@ function Functions:UpdateSmartZoomState(event)
         stateToken = stateToken + 1
         currentZoomState = newState
         CancelTransition()
-        ApplyZoomCap(targetYards)
+        ApplyZoomCap(capYards)
         NotifyConfigChanged(newState, targetYards)
         return
     end
@@ -3443,7 +3513,7 @@ function Functions:UpdateSmartZoomState(event)
     -- event must not restart it at the preset distance while restoring a
     -- closer saved zoom. Explicit edits still replace the transition.
     if newState == currentZoomState and event ~= "manual_update"
-        and runtimeCache.pendingZoomCap == targetYards and not afkCamera.exiting then
+        and runtimeCache.pendingZoomCap == capYards and not afkCamera.exiting then
         NotifyConfigChanged(newState, targetYards)
         return
     end
@@ -3469,10 +3539,10 @@ function Functions:UpdateSmartZoomState(event)
     -- Same state? only re-apply when the current camera cap drifted away
     -- or when we explicitly force a manual refresh.
     local stateSame = (newState == currentZoomState)
-    local capAligned = IsZoomCapAligned(targetYards)
+    local capAligned = IsZoomCapAligned(capYards)
     if stateSame and not afkCamera.exiting and HasStateManualOverride(newState, targetYards, transitionTime, db) then
         if not capAligned then
-            ApplyZoomCap(targetYards)
+            ApplyZoomCap(capYards)
         end
         NotifyConfigChanged(newState, targetYards)
         return
@@ -3521,7 +3591,7 @@ function Functions:UpdateSmartZoomState(event)
             if CameraStateController and CameraStateController.ClearPendingReturn then
                 CameraStateController:ClearPendingReturn()
             end
-            ApplyZoomTransition(appliedTargetYards, transitionTime, targetYards)
+            ApplyZoomTransition(appliedTargetYards, transitionTime, capYards)
             Functions:logMessage("info", string.format(L["SMART_ZOOM_MSG"] or "Smart Zoom: state=%s, target=%.1f yards", newState, appliedTargetYards))
             NotifyConfigChanged()
             return
@@ -3541,8 +3611,9 @@ function Functions:UpdateSmartZoomState(event)
             if nowState ~= ZOOM_STATE_NONE then
                 return
             end
+            capYards = Functions:GetSmartZoomCapYards(liveDb, targetYards)
 
-            ApplyZoomTransition(appliedTargetYards, transitionTime, targetYards)
+            ApplyZoomTransition(appliedTargetYards, transitionTime, capYards)
             Functions:logMessage("info", string.format(L["SMART_ZOOM_MSG"] or "Smart Zoom: state=%s, target=%.1f yards", ZOOM_STATE_NONE, appliedTargetYards))
             NotifyConfigChanged()
         end)
@@ -3562,7 +3633,7 @@ function Functions:UpdateSmartZoomState(event)
         if CameraStateController and CameraStateController.ClearPendingReturn then
             CameraStateController:ClearPendingReturn()
         end
-        ApplyZoomTransition(appliedTargetYards, transitionTime, targetYards)
+        ApplyZoomTransition(appliedTargetYards, transitionTime, capYards)
         if snapshot and snapshot.resolvedContext then
             Functions:logMessage("info", string.format(L["SMART_ZOOM_MSG"] or "Smart Zoom: state=%s, target=%.1f yards", newState, appliedTargetYards) .. " [" .. tostring(snapshot.resolvedContext) .. "]")
         else
@@ -3982,7 +4053,10 @@ function Functions:OnCVarUpdate(_, cvarName, value)
     local numValue = tonumber(normalizedValue) or 0
 
     if (cvarName == "cameraDistanceMaxZoomFactor" or cvarName == "cameraDistanceMax") then
-        if db.autoCombatZoom or db.autoMountZoom then
+        -- Only fight an external cap change when Smart Zoom was told to own the
+        -- cap. Otherwise the cap belongs to the Max Distance setting below, so
+        -- another addon or the game's own setting can change it.
+        if Functions:SmartZoomOwnsCap(db) then
             local _, desiredYards = ComputeDesiredState(db)
             local expected = (cvarName == "cameraDistanceMax") and desiredYards or (desiredYards / CONVERSION_RATIO)
             local expectedNormalized = NormalizeManagedCVarValue(cvarName, expected, db)
@@ -3996,7 +4070,7 @@ function Functions:OnCVarUpdate(_, cvarName, value)
     end
 
     if cvarName == "cameraDistanceMaxZoomFactor" or cvarName == "cameraDistanceMax" then
-        if db.autoCombatZoom or db.autoMountZoom then
+        if Functions:SmartZoomOwnsCap(db) then
             return
         end
 

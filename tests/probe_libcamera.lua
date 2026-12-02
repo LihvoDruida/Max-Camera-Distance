@@ -95,4 +95,38 @@ update(cam.frame, 1 / 30)
 assert(not cam:IsZooming() and cam.frame:GetScript("OnUpdate") == nil,
     "unavailable camera getter left LibCamera easing running")
 _G.GetCameraZoom = cameraGetter
-print("probe_libcamera: PASS (ranges, no-op, private lib, rejected writes, blocked camera getters)")
+-- Issue #13: an interrupted or rejected cameraZoomSpeed restore must never
+-- leave the temporary speed behind, nor be captured as the "original".
+local workingSetCVar = function(name, value)
+    value = tonumber(value)
+    writes[#writes + 1] = { name = name, value = value }
+    cvars[name] = value
+end
+_G.C_CVar.SetCVar = workingSetCVar
+cvars.cameraZoomSpeed, zoom = 20, 10
+local store = {}
+cam:SetZoomSpeedStore(store)
+cam:SetZoomUsingCVar(30, 0.5)
+assert(cvars.cameraZoomSpeed ~= 20, "transition did not override cameraZoomSpeed")
+assert(store.pendingZoomSpeed == 20, "original speed was not persisted for a crash/reload")
+local temporary = cvars.cameraZoomSpeed
+_G.C_CVar.SetCVar = function() return false end -- e.g. secure CVar during lockdown
+cam:StopZooming()
+assert(cvars.cameraZoomSpeed == temporary, "test setup: restore should have been rejected")
+assert(cam:GetPendingZoomSpeed() == 20 and store.pendingZoomSpeed == 20,
+    "a rejected restore forgot the player's original zoom speed")
+_G.C_CVar.SetCVar = workingSetCVar
+cam:SetZoomUsingCVar(25, 0.5)
+assert(cam:GetPendingZoomSpeed() == 20, "the temporary speed was captured as the original")
+cam:StopZooming()
+assert(cvars.cameraZoomSpeed == 20, "original zoom speed was not restored")
+assert(cam:GetPendingZoomSpeed() == nil and store.pendingZoomSpeed == nil, "restore left stale pending state")
+-- A rejected temporary write with nothing pending must not invent a restore.
+_G.C_CVar.SetCVar = function() return false end
+cam:SetZoomUsingCVar(30, 0.5)
+assert(cam:GetPendingZoomSpeed() == nil and store.pendingZoomSpeed == nil,
+    "a rejected temporary write left a phantom pending restore")
+cam:StopZooming()
+_G.C_CVar.SetCVar = workingSetCVar
+cam:SetZoomSpeedStore(nil)
+print("probe_libcamera: PASS (ranges, no-op, private lib, rejected writes, blocked camera getters, zoom-speed restore)")

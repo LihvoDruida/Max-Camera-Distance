@@ -340,6 +340,8 @@ L["ZOOM_RESTORE_ADAPTIVE"] = "Adaptiv"
 L["ZOOM_RESTORE_ALWAYS"] = "Immer"
 L["RESPECT_MANUAL_STATE_ZOOM"] = "Manuellen Zoom in Smart-Zuständen respektieren"
 L["RESPECT_MANUAL_STATE_ZOOM_DESC"] = "Wenn Smart Zoom für Reittier oder Kampf aktiv ist, bleibt manueller Mausrad-Zoom bis zum Zustandswechsel erhalten, statt bei jeder Aktualisierung zurückgesetzt zu werden."
+L["SMART_ZOOM_LIMITS_MAX"] = "Max. Distanz auf Aktivitätsdistanz begrenzen"
+L["SMART_ZOOM_LIMITS_MAX_DESC"] = "Aus (empfohlen): Smart Zoom bewegt nur die Kamera; die maximale Distanz bleibt bei deiner Max. Distanz, sodass du jederzeit herauszoomen kannst und andere Addons oder Spieleinstellungen sie ändern können. An: Die maximale Distanz folgt der Distanz jeder Aktivität (bisheriges Verhalten)."
 L["STATUS_DYNAMIC_BEHAVIOR"] = "Dynamisches Verhalten"
 
 L["LANGUAGE_SETTING"] = 'Addon-Sprache'
@@ -597,6 +599,7 @@ L["LANGUAGE_CHANGED"] = "Sprache geändert. Die AddOn-Liste des Spiels und die T
 
 -- Chat replies to /mcd commands
 L["MSG_QUEST_API_MISSING"] = "Die Questverfolgungs-API ist in diesem Client nicht verfügbar."
+L["MSG_ZOOM_SPEED_REPAIRED"] = "Die Kamera-Zoomgeschwindigkeit stand nach einem unterbrochenen Übergang auf %s; auf %s zurückgesetzt."
 L["MSG_SETTINGS_NOT_READY"] = "Fehler: Die Einstellungen sind noch nicht bereit. Nutze /mcd status zur Diagnose."
 L["MSG_AUTO_COMBAT_ZOOM"] = "Automatischer Kampfzoom"
 L["MSG_AUTO_MOUNT_ZOOM"] = "Automatischer Reittier-Zoom"

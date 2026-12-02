@@ -273,6 +273,10 @@ local PROFILE_DEFAULTS = {
     -- Smart Zoom restore behavior
     zoomRestoreSetting = "adaptive", -- never / adaptive / always
     respectManualStateZoom = true,
+    -- Smart Zoom moves the CURRENT camera distance. The maximum distance cap
+    -- stays at the player's Max Distance unless this legacy behaviour is
+    -- turned on, in which case the cap follows each activity's distance.
+    smartZoomLimitsMaxDistance = false,
 
     -- distance presets (manual keeps the matching slider active)
     manualMaxPreset = "manual",
@@ -642,6 +646,7 @@ function Database:ApplyMigrations(profile)
     -- Normalize booleans in case SavedVariables contain stale numeric/string values.
     profile.autoCombatZoom = NormalizeBoolean(profile.autoCombatZoom, PROFILE_DEFAULTS.autoCombatZoom)
     profile.autoMountZoom = NormalizeBoolean(profile.autoMountZoom, PROFILE_DEFAULTS.autoMountZoom)
+    profile.smartZoomLimitsMaxDistance = NormalizeBoolean(profile.smartZoomLimitsMaxDistance, PROFILE_DEFAULTS.smartZoomLimitsMaxDistance)
     profile.dragonRacingRaceFirstPerson = NormalizeBoolean(profile.dragonRacingRaceFirstPerson, PROFILE_DEFAULTS.dragonRacingRaceFirstPerson)
     if not Compat.SupportsSkyriding() then
         profile.dragonRacingRaceFirstPerson = false
@@ -1015,6 +1020,12 @@ local function GlobalStore()
     if type(rawDb) ~= "table" then return nil end
     if type(rawDb.global) ~= "table" then rawDb.global = {} end
     return rawDb.global
+end
+
+-- Account-wide store for runtime bookkeeping that must survive a /reload or a
+-- crash, such as an unfinished cameraZoomSpeed restore.
+function Database:GetGlobalStore()
+    return GlobalStore()
 end
 
 function Database:GetLanguage()

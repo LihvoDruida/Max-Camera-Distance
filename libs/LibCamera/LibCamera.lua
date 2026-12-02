@@ -2,7 +2,7 @@
 ---------------
 -- LIBCAMERA --
 ---------------
-local MAJOR, MINOR = "MaxCameraDistance-LibCamera-1.0", 4;
+local MAJOR, MINOR = "MaxCameraDistance-LibCamera-1.0", 5;
 local LibCamera = LibStub:NewLibrary(MAJOR, MINOR);
 
 if (not LibCamera) then
@@ -383,7 +383,61 @@ function LibCamera:SetZoom(endValue, duration, easingFunc, callback)
 end
 
 local cvarZoom;
+-- The player's own cameraZoomSpeed while a CVar-driven transition overrides it.
+-- This value MUST survive a failed restore: cameraZoomSpeed can be rejected
+-- (secure CVar during combat lockdown, read-only policy), and dropping the
+-- original on failure made the next transition capture the temporary speed
+-- (as low as 0.002778) as the "original". The client then saved that speed to
+-- Config.wtf, and plain wheel zoom stayed broken even with every addon off.
 local oldSpeed;
+local restoreFrame;
+
+-- Optional persistent store supplied by the host addon (a SavedVariables
+-- table). While an override is active the original speed is mirrored there so
+-- a /reload, disconnect or crash mid-transition can still be repaired on the
+-- next login.
+function LibCamera:SetZoomSpeedStore(store)
+    self.zoomSpeedStore = type(store) == "table" and store or nil;
+end
+
+local function persistOriginalSpeed(value)
+    local store = LibCamera.zoomSpeedStore;
+    if store then store.pendingZoomSpeed = value; end
+end
+
+local function scheduleRestoreRetry()
+    if not restoreFrame then
+        restoreFrame = CreateFrame("Frame");
+        restoreFrame:SetScript("OnEvent", function()
+            LibCamera:RestoreZoomSpeed();
+        end);
+    end
+    if restoreFrame.RegisterEvent then
+        pcall(restoreFrame.RegisterEvent, restoreFrame, "PLAYER_REGEN_ENABLED");
+    end
+end
+
+-- Puts the player's cameraZoomSpeed back. Returns true when nothing is pending
+-- or the restore succeeded; false keeps the original for a later retry.
+function LibCamera:RestoreZoomSpeed()
+    if not oldSpeed then return true; end
+    if cvarZoom then return false; end -- the active transition restores it when done
+    if safeSetCVar("cameraZoomSpeed", oldSpeed) then
+        oldSpeed = nil;
+        persistOriginalSpeed(nil);
+        if restoreFrame and restoreFrame.UnregisterEvent then
+            pcall(restoreFrame.UnregisterEvent, restoreFrame, "PLAYER_REGEN_ENABLED");
+        end
+        return true;
+    end
+    scheduleRestoreRetry();
+    return false;
+end
+
+function LibCamera:GetPendingZoomSpeed()
+    return oldSpeed;
+end
+
 function LibCamera:SetZoomUsingCVar(endValue, duration, callback)
 
     endValue = tonumber(endValue) or 0;
@@ -416,13 +470,27 @@ function LibCamera:SetZoomUsingCVar(endValue, duration, callback)
     local startTime = GetTime();
     local endTime = startTime + duration;
 
-    oldSpeed = getZoomSpeed();
+    -- Capture the player's speed only when no earlier override is still
+    -- waiting to be restored; otherwise the temporary value would be taken for
+    -- the original.
+    local hadPendingRestore = (oldSpeed ~= nil);
+    if not oldSpeed then
+        oldSpeed = getZoomSpeed();
+    end
+    persistOriginalSpeed(oldSpeed);
 
     -- set the zoom cvar to what will get us to the endValue in the duration
     -- while staying inside the client-validated range.
     if not safeSetCVar("cameraZoomSpeed", speed) then
-        oldSpeed = nil;
-        -- Read-only/secure CVars still allow the basic camera API transition.
+        -- Nothing was overridden by this call; an older pending restore (if
+        -- any) is retried. Read-only/secure CVars still allow the basic
+        -- camera API transition.
+        if hadPendingRestore then
+            self:RestoreZoomSpeed();
+        else
+            oldSpeed = nil;
+            persistOriginalSpeed(nil);
+        end
         return self:SetZoom(endValue, duration, nil, callback);
     end
 
@@ -548,12 +616,12 @@ function LibCamera:StopZooming(not_really)
     if (cvarZoom) then
         CancelOnUpdateFunc(cvarZoom);
         cvarZoom = nil;
+    end
 
-        -- restore old speed if we had one
-        if (oldSpeed) then
-            safeSetCVar("cameraZoomSpeed", oldSpeed);
-            oldSpeed = nil;
-        end
+    -- restore old speed if we had one; a rejected write is retried later
+    -- instead of being forgotten.
+    if (oldSpeed) then
+        self:RestoreZoomSpeed();
     end
 
     if not_really then return end

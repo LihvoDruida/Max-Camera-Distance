@@ -381,6 +381,8 @@ L["ZOOM_RESTORE_ADAPTIVE"] = "Adaptive"
 L["ZOOM_RESTORE_ALWAYS"] = "Always"
 L["RESPECT_MANUAL_STATE_ZOOM"] = "Respect Manual Zoom in Smart States"
 L["RESPECT_MANUAL_STATE_ZOOM_DESC"] = "When Smart Zoom is active for Mount or Combat, manual mouse-wheel zoom is preserved until the state changes instead of being forced back every refresh."
+L["SMART_ZOOM_LIMITS_MAX"] = "Limit Max Distance to the Activity Distance"
+L["SMART_ZOOM_LIMITS_MAX_DESC"] = "Off (recommended): Smart Zoom only moves the camera; the maximum distance stays at your Max Distance, so you can always scroll out and other addons or game settings can change it. On: the maximum distance follows each activity's distance (previous behaviour)."
 L["STATUS_DYNAMIC_BEHAVIOR"] = "Dynamic Behavior"
 
 L["LANGUAGE_SETTING"] = 'Addon Language'
@@ -647,6 +649,7 @@ L["LANGUAGE_CHANGED"] = "Language changed. The game's AddOns list and key bindin
 
 -- Chat replies to /mcd commands
 L["MSG_QUEST_API_MISSING"] = "Quest tracking API not available in this client."
+L["MSG_ZOOM_SPEED_REPAIRED"] = "Camera zoom speed was left at %s by an interrupted transition; restored to %s."
 L["MSG_SETTINGS_NOT_READY"] = "Error: settings are not ready. Use /mcd status for diagnostics."
 L["MSG_AUTO_COMBAT_ZOOM"] = "Auto Combat Zoom"
 L["MSG_AUTO_MOUNT_ZOOM"] = "Auto Mount Zoom"

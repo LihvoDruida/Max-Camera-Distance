@@ -1157,7 +1157,11 @@ function Config:SetupOptions()
                         get = function() return GetOption("maxZoomFactor") end,
                         set = function(_, val) SetOption("maxZoomFactor", val) end,
                         order = 10,
-                        disabled = function() return GetOption("autoCombatZoom") or IsManualControlLocked("maxZoomFactor") end,
+                        disabled = function()
+                            local smartOwnsCap = (GetOption("autoCombatZoom") or GetOption("autoMountZoom"))
+                                and GetOption("smartZoomLimitsMaxDistance")
+                            return smartOwnsCap or IsManualControlLocked("maxZoomFactor")
+                        end,
                     },
                     zoomTransition = {
                         type = "range",
@@ -1603,6 +1607,15 @@ function Config:SetupOptions()
                         get = function() return GetOption("respectManualStateZoom") end,
                         set = function(_, val) SetOption("respectManualStateZoom", val) end,
                         order = 64,
+                        width = "full",
+                    },
+                    smartZoomLimitsMaxDistance = {
+                        type = "toggle",
+                        name = L["SMART_ZOOM_LIMITS_MAX"] or "Limit Max Distance to the Activity Distance",
+                        desc = L["SMART_ZOOM_LIMITS_MAX_DESC"] or "Off (recommended): Smart Zoom only moves the camera; the maximum distance stays at your Max Distance, so you can always scroll out and other addons or game settings can change it. On: the maximum distance follows each activity's distance (previous behaviour).",
+                        get = function() return GetOption("smartZoomLimitsMaxDistance") end,
+                        set = function(_, val) SetOption("smartZoomLimitsMaxDistance", val) end,
+                        order = 65,
                         width = "full",
                     },
                     delayHeader = { type = "header", name = L["DELAY_HEADER"], order = 80 },
