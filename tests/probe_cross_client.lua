@@ -16,7 +16,7 @@ _G.IsInInstance = function() return false end
 _G.UnitIsPVP = function() return false end
 _G.GetCameraZoom = function() return 18 end
 local cases = {
-    { "Retail", "12.1.0", 120100, 1 }, { "PTR", "12.1.7", 120107, 1 },
+    { "Retail", "12.1.7", 120107, 1 }, { "PTR", "12.2.0", 120200, 1 },
     { "Era", "1.15.9", 11509, 2 }, { "TBC", "2.5.6", 20506, 5 },
     { "Wrath", "3.4.5", 30405, 11 }, { "Titan", "3.80.2", 38002, 11 },
     { "Cata", "4.4.2", 40402, 14 }, { "Mists", "5.5.4", 50504, 19 },

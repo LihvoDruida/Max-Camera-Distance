@@ -997,7 +997,8 @@ function Config:SetupOptions()
     local defaults = ns.Database.DEFAULTS
 
     local maxDistance = defaults.MAX_POSSIBLE_DISTANCE or (Compat.MAX_CAMERA_YARDS or (USES_MODERN_API and 39 or 50))
-    local hasQuestWatch = (C_QuestLog and C_QuestLog.GetNumQuestWatches) and true or false
+    local hasQuestWatch = (ns.Functions and ns.Functions.HasQuestWatchAPI and ns.Functions:HasQuestWatchAPI())
+        or (C_QuestLog and C_QuestLog.GetNumQuestWatches) and true or false
 
     local options = {
         name = L["ADDON_TITLE"] or "Max Camera Distance",

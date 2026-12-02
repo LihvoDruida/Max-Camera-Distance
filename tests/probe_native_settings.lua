@@ -6,7 +6,7 @@ _G.UISpecialFrames = {}
 _G.GetTime = function() return 0 end
 _G.GetLocale = function() return arg[5] or "enUS" end
 local cases = {
-    retail = { "12.1.5", 120105, 1 }, ptr = { "12.1.7", 120107, 1 },
+    retail = { "12.1.7", 120107, 1 }, ptr = { "12.2.0", 120200, 1 },
     era = { "1.15.9", 11509, 2 }, tbc = { "2.5.6", 20506, 5 },
     wrath = { "3.4.5", 30405, 11 }, titan = { "3.80.2", 38002, 11 },
     cata = { "4.4.2", 40402, 14 }, mists = { "5.5.4", 50504, 19 },

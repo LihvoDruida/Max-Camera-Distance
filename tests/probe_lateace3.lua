@@ -212,5 +212,51 @@ ns.Functions.UpdateActionCam = originalRetailUpdateActionCam
 check("phase 5: Forever ActionCam pre-sync does not alter Retail world-entry ordering",
     retailPreSyncCalls == 0, tostring(retailPreSyncCalls))
 
+-- ------------------------- phase 6: quest tracker API on Retail and Classic
+-- Retail/Forever remove by questID through C_QuestLog. Every Classic client
+-- only has the global quest-log-index API; the option used to be hidden there.
+local questMessages = {}
+local originalSend = ns.Functions.SendMessage
+ns.Functions.SendMessage = function(_, msg) questMessages[#questMessages + 1] = tostring(msg) end
+
+local savedQuestLog = _G.C_QuestLog
+local retailWatches = { 101, 202, 303 }
+_G.C_QuestLog = {
+    GetNumQuestWatches = function() return #retailWatches end,
+    GetQuestIDForQuestWatchIndex = function(i) return retailWatches[i] end,
+    RemoveQuestWatch = function(id)
+        for i, v in ipairs(retailWatches) do if v == id then table.remove(retailWatches, i); return true end end
+        return false
+    end,
+}
+check("phase 6: Retail quest watch API is detected", ns.Functions:HasQuestWatchAPI() == true)
+ns.Functions:ClearAllQuestTracking()
+check("phase 6: Retail clears every watched quest", #retailWatches == 0, tostring(#retailWatches))
+
+-- Classic: C_QuestLog exists but has no watch functions; globals do the work.
+_G.C_QuestLog = { IsQuestFlaggedCompleted = function() return false end }
+local classicWatches = { 4, 7, 9 } -- quest-log indices, shifted on removal
+local classicRedraws = 0
+_G.GetNumQuestWatches = function() return #classicWatches end
+_G.GetQuestIndexForWatch = function(i) return classicWatches[i] end
+_G.RemoveQuestWatch = function(questIndex)
+    for i, v in ipairs(classicWatches) do if v == questIndex then table.remove(classicWatches, i); return end end
+    error("removed a quest that was not watched: " .. tostring(questIndex))
+end
+_G.QuestWatch_Update = function() classicRedraws = classicRedraws + 1 end
+check("phase 6: Classic quest watch API is detected", ns.Functions:HasQuestWatchAPI() == true)
+ns.Functions:ClearAllQuestTracking()
+check("phase 6: Classic clears every watched quest by log index", #classicWatches == 0, tostring(#classicWatches))
+check("phase 6: Classic watch frame is redrawn", classicRedraws == 1, tostring(classicRedraws))
+check("phase 6: Classic reports the removed count",
+    questMessages[#questMessages] and questMessages[#questMessages]:find("3", 1, true) ~= nil,
+    questMessages[#questMessages])
+
+-- Neither API: the option reports it instead of erroring.
+_G.GetNumQuestWatches, _G.GetQuestIndexForWatch, _G.RemoveQuestWatch, _G.QuestWatch_Update = nil, nil, nil, nil
+check("phase 6: missing quest watch API is reported", ns.Functions:HasQuestWatchAPI() == false)
+_G.C_QuestLog = savedQuestLog
+ns.Functions.SendMessage = originalSend
+
 print(failures == 0 and "PROBE PASSED" or ("PROBE FAILED (" .. failures .. ")"))
 os.exit(failures == 0 and 0 or 1)

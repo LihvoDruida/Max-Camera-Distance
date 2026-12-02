@@ -182,10 +182,11 @@ function Compat.Plain(value)
     return value
 end
 
--- 12.1 added C_CVar.AreCVarsLoaded, but Forever 1.60.x and several Classic
--- branches do not expose it even though their CVar/console tables are still
--- incomplete before VARIABLES_LOADED. Track that event ourselves instead of
--- treating a missing AreCVarsLoaded API as proof that enumeration is ready.
+-- 12.1 added C_CVar.AreCVarsLoaded. Retail and Forever 1.60.x document it, but
+-- no current Classic branch does (Era 1.15, TBC Anniversary 2.5, Titan 3.80,
+-- Mists 5.5), even though their CVar/console tables are still incomplete before
+-- VARIABLES_LOADED. Track that event ourselves instead of treating a missing
+-- AreCVarsLoaded API as proof that enumeration is ready.
 local variablesLoadedSeen = false
 
 function Compat.MarkCVarsLoaded()

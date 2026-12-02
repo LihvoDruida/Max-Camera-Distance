@@ -44,7 +44,7 @@ assert(count == 390 and declared == 338, "official scope matrix unexpectedly cha
 -- Language is never a replacement for a missing region API.
 region, locale = nil, "zhCN"
 local unknown = { ClientSupport = matrix }
-currentVersion, currentInterface, currentBuild = "12.1.5", 120105, 70783
+currentVersion, currentInterface, currentBuild = "12.1.7", 120107, 71240
 _G.WOW_PROJECT_ID = 1
 assert(loadfile("Compat.lua"))("Max_Camera_Distance", unknown)
 assert(unknown.Compat.GetRegion() == "UNKNOWN")
@@ -75,7 +75,7 @@ for _, interface in ipairs({ 60200, 70300, 80300, 90207, 100207, 110200, 30405, 
     assert(loadfile("Compat.lua"))("Max_Camera_Distance", unknown)
     assert(unknown.Compat.GetRegionSupport().status == "unlisted-interface")
 end
-currentVersion, currentInterface, currentBuild = "12.1.7", 120107, 70999
+currentVersion, currentInterface, currentBuild = "12.2.0", 120200, 71999
 _G.WOW_PROJECT_ID = 1
 assert(loadfile("Compat.lua"))("Max_Camera_Distance", unknown)
 assert(unknown.Compat.GetRegionSupport().status == "official-test-interface", "PTR was advertised as live")
