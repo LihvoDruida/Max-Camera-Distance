@@ -35,8 +35,8 @@ _G.LibStub = function(name)
         SetZoomUsingCVar = function(_, target) calls[#calls + 1] = target; zoom = target end,
     } end
 end
-for _, case in ipairs({ { "Retail", "12.1.0", 120100, 1 },
-    { "PTR", "12.1.7", 120107, 1 }, { "Era", "1.15.9", 11509, 2 },
+for _, case in ipairs({ { "Retail", "12.1.7", 120107, 1 },
+    { "PTR", "12.2.0", 120200, 1 }, { "Era", "1.15.9", 11509, 2 },
     { "TBC", "2.5.6", 20506, 5 }, { "Wrath", "3.4.5", 30405, 11 },
     { "Titan", "3.80.2", 38002, 11 }, { "Cata", "4.4.2", 40402, 14 },
     { "Mists", "5.5.4", 50504, 19 }, { "Forever", "1.60.1", 16001, 1 } }) do

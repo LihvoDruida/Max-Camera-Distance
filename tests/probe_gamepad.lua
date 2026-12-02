@@ -186,16 +186,17 @@ cvars:SetDefault("cameraDistanceMaxZoomFactor", 2.6)
 -- No gamepad device API on this client: GamePadEnable is the only signal, which
 -- is also the path a Classic-family build would take.
 _G.C_GamePad = nil
-_G.C_Console = {
-    GetAllCommands = function()
+-- Current clients expose only the global ConsoleGetAllCommands (10.0+); the
+-- C_Console.GetAllCommands namespace no longer exists on any official client.
+_G.C_Console = nil
+_G.ConsoleGetAllCommands = function()
         return {
             { command = "GamePadExperimentalUIEnable", commandType = 0, help = "Enable Gamepad UI (Alpha)" },
             { command = "GamePadCursorPushCamera", commandType = 0, help = "Cursor pushes camera" },
             { command = "GamePadDebugUIScale", commandType = 0, help = "Internal non-boolean UI scale" },
             { command = "GamePadFakeUICommand", commandType = 1, help = "Not a CVar" },
         }
-    end,
-}
+end
 
 stub.InstallLibStub()
 
@@ -237,7 +238,7 @@ end
 local ace = stub.InstallAce3()
 stub.Fire("ADDON_LOADED", "Max_Camera_Distance")
 
--- C_Console.GetAllCommands is documented as incomplete before VARIABLES_LOADED.
+-- ConsoleGetAllCommands is documented as incomplete before VARIABLES_LOADED.
 -- The module must not cache GamePadEnable as a fallback during this window.
 check("startup: UI toggle discovery waits for VARIABLES_LOADED",
     ns.GamePad:GetUICVarName() == nil,

@@ -4156,31 +4156,72 @@ end
 -- =====================================================================
 -- 14) QUEST TRACKER
 -- =====================================================================
+-- Retail/Forever: C_QuestLog.GetNumQuestWatches + GetQuestIDForQuestWatchIndex
+-- + RemoveQuestWatch(questID). Every Classic client (Era 1.15, TBC Anniversary
+-- 2.5, Titan 3.80, Mists 5.5) still uses the global quest-log-index API:
+-- GetNumQuestWatches + GetQuestIndexForWatch + RemoveQuestWatch(questIndex).
+-- The C_QuestLog watch functions are not documented on any of those branches,
+-- so requiring them hid the option on every Classic product.
+-- No new file-scope locals here: Functions.lua's main chunk is at Lua 5.1's
+-- 200-local limit, so these helpers are methods.
+function Functions:PlainQuestValue(value)
+    if Compat.Plain then return Compat.Plain(value) end
+    return value
+end
+
+function Functions:GetQuestWatchAPI()
+    local questLog = _G.C_QuestLog
+    if type(questLog) == "table"
+        and type(questLog.GetNumQuestWatches) == "function"
+        and type(questLog.GetQuestIDForQuestWatchIndex) == "function"
+        and type(questLog.RemoveQuestWatch) == "function" then
+        return questLog.GetNumQuestWatches, questLog.GetQuestIDForQuestWatchIndex, questLog.RemoveQuestWatch
+    end
+    if type(_G.GetNumQuestWatches) == "function"
+        and type(_G.GetQuestIndexForWatch) == "function"
+        and type(_G.RemoveQuestWatch) == "function" then
+        return _G.GetNumQuestWatches, _G.GetQuestIndexForWatch, _G.RemoveQuestWatch
+    end
+    return nil
+end
+
+function Functions:HasQuestWatchAPI()
+    return Functions:GetQuestWatchAPI() ~= nil
+end
+
 function Functions:ClearAllQuestTracking()
-    if not C_QuestLog or not C_QuestLog.GetNumQuestWatches then
+    local getCount, getWatched, removeWatch = Functions:GetQuestWatchAPI()
+    if not getCount then
         Functions:SendMessage(L["MSG_QUEST_API_MISSING"])
         return
     end
 
-    if not (C_QuestLog.GetQuestIDForQuestWatchIndex and C_QuestLog.RemoveQuestWatch) then
-        Functions:SendMessage(L["MSG_QUEST_API_MISSING"])
-        return
-    end
-
-    local ok, numWatches = pcall(C_QuestLog.GetNumQuestWatches)
-    numWatches = ok and tonumber(numWatches) or 0
+    local ok, numWatches = pcall(getCount)
+    numWatches = ok and tonumber(Functions:PlainQuestValue(numWatches)) or 0
     if numWatches <= 0 then
         Functions:SendMessage(L["QUEST_TRACKER_EMPTY"] or "Quest tracker is already empty.")
         return
     end
 
-    local removed = 0
+    -- Resolve every watch first, then remove. Removing by index while walking
+    -- would shift the remaining watch slots on the Classic API.
+    local watched = {}
     for i = numWatches, 1, -1 do
-        local okID, questID = pcall(C_QuestLog.GetQuestIDForQuestWatchIndex, i)
-        if okID and questID and pcall(C_QuestLog.RemoveQuestWatch, questID) then
+        local okID, id = pcall(getWatched, i)
+        id = okID and Functions:PlainQuestValue(id) or nil
+        if id then watched[#watched + 1] = id end
+    end
+
+    local removed = 0
+    for _, id in ipairs(watched) do
+        if pcall(removeWatch, id) then
             removed = removed + 1
         end
     end
+
+    -- Classic's watch frames only redraw on their own update call.
+    if type(_G.QuestWatch_Update) == "function" then pcall(_G.QuestWatch_Update) end
+    if type(_G.WatchFrame_Update) == "function" then pcall(_G.WatchFrame_Update) end
 
     Functions:SendMessage(string.format(L["QUEST_TRACKER_CLEARED"] or "Stopped tracking %d quests.", removed))
 end

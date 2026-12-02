@@ -1,13 +1,13 @@
 # Max Camera Distance 11.4.1: офіційні онлайн-клієнти
 
-Дата перевірки каталогу: **11.11.2026**. Ціль — актуальні офіційні клієнти,
+Дата перевірки каталогу: **02.12.2026**. Ціль — актуальні офіційні клієнти,
 які обслуговуються Blizzard/регіональним офіційним оператором.
 
 ## Матриця live
 
 | Гілка | Версія | Interface | Регіони |
 | --- | --- | --- | --- |
-| Retail / Midnight | 12.1.5 | 120105 | US, EU, KR, TW, CN |
+| Retail / Midnight | 12.1.7 | 120107 | US, EU, KR, TW, CN |
 | Mists of Pandaria Classic | 5.5.4 | 50504 | US, EU, KR, TW, CN |
 | Burning Crusade Classic Anniversary | 2.5.6 | 20506 | US, EU, KR, TW, CN |
 | Classic Era / Hardcore / Season of Discovery client | 1.15.9 | 11509 | US, EU, KR, TW, CN |
@@ -22,13 +22,15 @@ US — Americas & Oceania; EU — Europe; KR — Korea; TW — Taiwan; CN — Ch
 Titan Reforged — окрема офіційна CN-гілка, а не декларація підтримки старих
 приватних серверів Wrath 3.3.5. Її поточний ігровий TOC використовує 38002.
 Forever залишається окремим офіційним продуктом з Interface 16001.
-Додаткова перевірка Retail PTR 12.1.7 / 120107 не позначає його live-релізом.
+Додатковий тестовий Interface Retail PTR 12.2.0 / 120200 не позначає його live-релізом.
 
 ## Регіональні збірки
 
 Blizzard може розгортати хотфікси поетапно. Станом на дату перевірки Forever
-має build 70888 у US/EU та 70862 у CN/KR/TW. Обидва варіанти використовують
-версію 1.60.1 і Interface 16001. Аддон визначає поведінку через сімейство
+має build 71139 (версія 1.60.1, Interface 16001). Знімки build 02.12.2026 узято
+з дзеркала Gethe/wow-ui-source (version.txt гілок live, classic, forever), бо
+службу версій Blizzard не вдалося опитати; щотижнева CI-перевірка виявить
+регіональні розходження. Аддон визначає поведінку через сімейство
 клієнта й доступність API/CVar; конкретний номер build не є блокуванням.
 
 `GetCurrentRegion` використовується для визначення регіону. За відсутності
@@ -72,6 +74,7 @@ UNKNOWN. Регіон не вгадується за мовою, назвами 
   Продукти: wow, wow_classic, wow_anniversary, wow_classic_era, wowf, wow_classic_titan.
 - Поточні оновлення: https://worldofwarcraft.blizzard.com/en-us/content-update-notes
 - Retail 12.1.5: https://worldofwarcraft.blizzard.com/en-us/news/24304162
+- Знімки версій гілок: https://github.com/Gethe/wow-ui-source (version.txt)
 - Поточні ігри за підпискою, включно з Forever: https://worldofwarcraft.blizzard.com/en-us/
 - Офіційні Classic-продукти CN: https://wow.blizzard.cn/classic/home.html
 - Офіційний Titan Reforged CN: https://wow.blizzard.cn/news/20260910/43790_1313526.html

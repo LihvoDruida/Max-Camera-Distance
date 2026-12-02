@@ -46,13 +46,13 @@ check("Forever: modern camera cap", forever.MAX_CAMERA_YARDS == 39 and forever.C
 local foreverFallback = loadCase("Forever fallback", "1.60.1", 69913, 16001, 1, false)
 check("Forever: version/interface fallback remains available", foreverFallback.IS_FOREVER == true)
 
-local retail = loadCase("Retail", "12.1.5", 70000, 120105, 1, false)
+local retail = loadCase("Retail", "12.1.7", 71240, 120107, 1, false)
 check("Retail: remains Retail", retail.IS_RETAIL and not retail.IS_FOREVER and retail.USES_MODERN_API,
     retail.CLIENT_TAG)
 check("Retail: 12.1+ flag remains Retail-only", retail.IS_12_1_OR_LATER == true)
 
-local retailPtr = loadCase("Retail PTR 12.1.7", "12.1.7", 70493, 120107, 1, false)
-check("Retail PTR 12.1.7: detected as Midnight / modern APIs",
+local retailPtr = loadCase("Retail PTR 12.2.0", "12.2.0", 71999, 120200, 1, false)
+check("Retail PTR 12.2.0: detected as Midnight / modern APIs",
     retailPtr.IS_RETAIL and retailPtr.IS_MIDNIGHT and retailPtr.IS_12_1_OR_LATER,
     retailPtr.CLIENT_TAG)
 

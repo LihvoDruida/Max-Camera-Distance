@@ -1,6 +1,6 @@
 ## X-Flavor: mainline
 ## X-Expansion: Midnight
-## Interface: 120105, 120107
+## Interface: 120107, 120200
 
 ## Title: <|cffff7d0aCamera|r> |cff69ccf0Max Distance|r
 ## Notes: Smart camera controls with native settings and cross-client compatibility.

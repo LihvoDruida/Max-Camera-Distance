@@ -1,3 +1,14 @@
+# Unreleased
+
+- Retail live is now 12.1.7 (Interface 120107); add Retail PTR 12.2.0 (Interface 120200).
+- Refresh build snapshots: Retail 71240, Mists Classic 71089, Forever 71139.
+- Fix gamepad CVar discovery: every current client exposes only the global
+  ConsoleGetAllCommands (10.0+); C_Console.GetAllCommands no longer exists.
+- Clear Quest Tracker now works on Classic Era, TBC Anniversary, Titan and Mists
+  Classic through GetNumQuestWatches / GetQuestIndexForWatch / RemoveQuestWatch.
+- Correct the Compat note: Forever 1.60 does expose C_CVar.AreCVarsLoaded.
+- Add Retail/Classic quest-tracker regressions and test the real console API name.
+
 # v11.1.1
 
 - Keep all runtime libraries in source control; stop replacing tested copies with latest externals.

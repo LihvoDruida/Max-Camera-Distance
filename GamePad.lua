@@ -125,7 +125,7 @@ local STICK_NONE = 0
 
 local STATE_CACHE_SECONDS = 0.5
 
--- Dynamic UI-toggle discovery uses C_Console.GetAllCommands(), whose result is
+-- Dynamic UI-toggle discovery uses ConsoleGetAllCommands(), whose result is
 -- explicitly incomplete until VARIABLES_LOADED. Even if C_CVar.AreCVarsLoaded
 -- exists, it only describes the CVar subsystem; it does not make the console
 -- enumeration contract stronger. Forever therefore waits for the event itself.
@@ -303,6 +303,24 @@ end
 local resolvedUICVar = nil
 local resolvedUICVarIsFallback = false
 
+-- Console enumeration moved from C_Console.GetAllCommands (BfA/Shadowlands) to
+-- the global ConsoleGetAllCommands in 10.0. Every current official client
+-- (Retail 12.x, Forever 1.60, Mists 5.5, TBC Anniversary 2.5, Era 1.15 and
+-- Titan 3.80) documents only the global form, so checking C_Console alone made
+-- dynamic discovery dead code everywhere. Prefer the global, keep the old name
+-- as a fallback for archival builds.
+local function GetAllConsoleCommands()
+    local getter = _G.ConsoleGetAllCommands
+    if type(getter) ~= "function" then
+        local legacy = _G.C_Console
+        getter = type(legacy) == "table" and legacy.GetAllCommands or nil
+    end
+    if type(getter) ~= "function" then return nil end
+    local ok, commands = pcall(getter)
+    if ok and type(commands) == "table" then return commands end
+    return nil
+end
+
 local function IsConsoleCVar(command)
     if type(command) ~= "table" or type(command.command) ~= "string" then
         return false
@@ -368,10 +386,9 @@ local function ResolveUICVar()
     end
 
     local bestName, bestScore
-    local C_Console = _G.C_Console
-    if C_Console and C_Console.GetAllCommands then
-        local ok, commands = pcall(C_Console.GetAllCommands)
-        if ok and type(commands) == "table" then
+    do
+        local commands = GetAllConsoleCommands()
+        if commands then
             for _, command in ipairs(commands) do
                 local score = ScoreUICVarCandidate(command)
                 local name = type(command) == "table" and command.command or nil
@@ -952,10 +969,9 @@ end
 function GamePad:GetClientCVarInventory()
     local found = {}
 
-    local C_Console = _G.C_Console
-    if C_Console and C_Console.GetAllCommands then
-        local ok, commands = pcall(C_Console.GetAllCommands)
-        if ok and type(commands) == "table" then
+    do
+        local commands = GetAllConsoleCommands()
+        if commands then
             for _, command in ipairs(commands) do
                 local name = type(command) == "table" and command.command or nil
                 if type(name) == "string"
