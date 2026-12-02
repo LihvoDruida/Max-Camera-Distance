@@ -54,6 +54,9 @@ for _, case in ipairs({ { "Retail", "12.1.7", 120107, 1 },
     db.afkSkipMounted, db.afkSkipFlying = false, false
     db.afkZoomDistance, db.maxZoomFactor, db.minZoomFactor = 4, 30, 25
     db.autoCombatZoom, db.autoMountZoom, db.zoomRestoreSetting = true, false, "always"
+    -- This lifecycle checks the opt-in legacy cap (cap = activity distance);
+    -- tests/probe_smart_zoom_cap.lua covers the default.
+    db.smartZoomLimitsMaxDistance = true
     local function enter()
         afk = true; f:RefreshAfkMode(false); assert(f:IsAfkModeActive())
     end
@@ -113,7 +116,7 @@ for _, case in ipairs({ { "Retail", "12.1.7", 120107, 1 },
     flush(); zoom = 16; enter()
     local replacement = ns.Database:GetDefaultProfile()
     replacement.autoCombatZoom, replacement.autoMountZoom, replacement.minZoomFactor = true, false, 22
-    replacement.afkMode = false
+    replacement.afkMode, replacement.smartZoomLimitsMaxDistance = false, true
     ns.Database.db.profile = replacement; count = #calls
     leave(); assert(#calls == count + 1 and zoom == 22, "profile change revived the old zoom")
     flush(); ns.Database.db.profile = db; db.minZoomFactor = 25

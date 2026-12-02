@@ -8,6 +8,18 @@
   Classic through GetNumQuestWatches / GetQuestIndexForWatch / RemoveQuestWatch.
 - Correct the Compat note: Forever 1.60 does expose C_CVar.AreCVarsLoaded.
 - Add Retail/Classic quest-tracker regressions and test the real console API name.
+- Fix #13: Smart Zoom (combat/mount) now moves only the current camera distance.
+  The maximum-distance cap stays at the player's Max Distance (raised only for an
+  activity configured beyond it), so the wheel can always zoom out, other addons
+  and game settings may change the cap, and disabling MCD no longer leaves a short
+  cap behind. The previous behaviour is available as "Limit Max Distance to the
+  Activity Distance". The Max Distance slider is no longer locked by Smart Zoom.
+- Fix #13: LibCamera no longer leaves a temporary cameraZoomSpeed (down to
+  0.002778) in Config.wtf. A rejected restore is retried instead of being dropped,
+  a pending override is never captured as the original, the original is persisted
+  for reload/crash recovery and restored on logout, and an already broken speed
+  (below 1) is repaired on login.
+- Add Smart Zoom cap and zoom-speed restore regressions.
 
 # v11.1.1
 

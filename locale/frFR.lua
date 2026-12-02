@@ -340,6 +340,8 @@ L["ZOOM_RESTORE_ADAPTIVE"] = "Adaptatif"
 L["ZOOM_RESTORE_ALWAYS"] = "Toujours"
 L["RESPECT_MANUAL_STATE_ZOOM"] = "Respecter le zoom manuel dans les états intelligents"
 L["RESPECT_MANUAL_STATE_ZOOM_DESC"] = "Lorsque Smart Zoom est actif pour la monture ou le combat, le zoom manuel à la molette est conservé jusqu'au changement d'état au lieu d'être réinitialisé à chaque mise à jour."
+L["SMART_ZOOM_LIMITS_MAX"] = "Limiter la distance max. à celle de l'activité"
+L["SMART_ZOOM_LIMITS_MAX_DESC"] = "Désactivé (recommandé) : le Smart Zoom ne fait que déplacer la caméra ; la distance maximale reste votre Distance max., vous pouvez donc toujours dézoomer et d'autres addons ou réglages du jeu peuvent la modifier. Activé : la distance maximale suit la distance de chaque activité (comportement précédent)."
 L["STATUS_DYNAMIC_BEHAVIOR"] = "Comportement dynamique"
 
 L["LANGUAGE_SETTING"] = "Langue de l'addon"
@@ -597,6 +599,7 @@ L["LANGUAGE_CHANGED"] = "Langue modifiée. La liste des addons du jeu et les rac
 
 -- Chat replies to /mcd commands
 L["MSG_QUEST_API_MISSING"] = "L'API de suivi des quêtes n'est pas disponible dans ce client."
+L["MSG_ZOOM_SPEED_REPAIRED"] = "La vitesse de zoom de la caméra était restée à %s après une transition interrompue ; rétablie à %s."
 L["MSG_SETTINGS_NOT_READY"] = "Erreur : les réglages ne sont pas prêts. Utilisez /mcd status pour le diagnostic."
 L["MSG_AUTO_COMBAT_ZOOM"] = "Zoom de combat automatique"
 L["MSG_AUTO_MOUNT_ZOOM"] = "Zoom automatique en monture"

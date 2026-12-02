@@ -445,6 +445,10 @@ eventHandlers.PLAYER_LOGIN = function()
     if ns.ReactiveZoom and ns.ReactiveZoom.Refresh then
         SafeCall(ns.ReactiveZoom.Refresh, "ReactiveZoom.Refresh", ns.ReactiveZoom)
     end
+
+    if ns.Functions and ns.Functions.RepairCameraZoomSpeed then
+        SafeCall(ns.Functions.RepairCameraZoomSpeed, "RepairCameraZoomSpeed", ns.Functions)
+    end
 end
 
 local function SetPlayerCombatEvent(inCombat)

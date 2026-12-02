@@ -386,6 +386,8 @@ L["ZOOM_RESTORE_ADAPTIVE"] = "自适应"
 L["ZOOM_RESTORE_ALWAYS"] = "始终"
 L["RESPECT_MANUAL_STATE_ZOOM"] = "在智能状态中保留手动缩放"
 L["RESPECT_MANUAL_STATE_ZOOM_DESC"] = "当 Smart Zoom 在坐骑或战斗状态下生效时，鼠标滚轮手动缩放会一直保留到状态发生变化，而不是在每次刷新时被强制改回去。"
+L["SMART_ZOOM_LIMITS_MAX"] = "将最大距离限制为活动距离"
+L["SMART_ZOOM_LIMITS_MAX_DESC"] = "关闭（推荐）：智能缩放只移动镜头；最大距离保持为你的最大距离设置，因此你随时可以拉远，其他插件或游戏设置也可以修改它。开启：最大距离跟随每个活动的距离（旧行为）。"
 L["STATUS_DYNAMIC_BEHAVIOR"] = "动态行为"
 
 L["LANGUAGE_SETTING"] = '插件语言'
@@ -645,6 +647,7 @@ L["LANGUAGE_CHANGED"] = "语言已更改。游戏的插件列表和按键绑定�
 
 -- Chat replies to /mcd commands
 L["MSG_QUEST_API_MISSING"] = "此客户端没有任务追踪 API。"
+L["MSG_ZOOM_SPEED_REPAIRED"] = "镜头缩放速度因过渡中断停留在 %s；已恢复为 %s。"
 L["MSG_SETTINGS_NOT_READY"] = "错误：设置尚未就绪。请使用 /mcd status 进行诊断。"
 L["MSG_AUTO_COMBAT_ZOOM"] = "自动战斗缩放"
 L["MSG_AUTO_MOUNT_ZOOM"] = "自动坐骑缩放"

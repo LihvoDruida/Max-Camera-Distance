@@ -66,6 +66,7 @@ function Layout:Apply(options)
     move(presets, mounts, { "mountZoomPreset", "mountZoomPresetInfo" }, 5)
     move(combat, mounts, { "mountZoomFactor", "dismountDelay" }, 7)
     combat.zoomRestoreSetting.order, combat.respectManualStateZoom.order = 15, 16
+    if combat.smartZoomLimitsMaxDistance then combat.smartZoomLimitsMaxDistance.order = 17 end
     combat.zoomRestoreSetting.sorting = { "never", "adaptive", "always" }
     mounts.mountZoomMode.sorting = { "all", "flying", "skyriding", "forms" }
 
