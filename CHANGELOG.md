@@ -20,6 +20,13 @@
   for reload/crash recovery and restored on logout, and an already broken speed
   (below 1) is repaired on login.
 - Add Smart Zoom cap and zoom-speed restore regressions.
+- Fix "Skyriding only" mount zoom on Retail: detect skyriding with the client's own
+  C_PlayerInfo.GetGlidingInfo (canGlide / isGliding) instead of trusting an optional
+  LibMountInfo's "false" or the flight-style aura alone (also present on ground
+  mounts, unreadable under 12.x aura restrictions). Re-evaluate on
+  PLAYER_CAN_GLIDE_CHANGED / PLAYER_IS_GLIDING_CHANGED. Library and aura checks
+  remain as fallbacks where the gliding API is missing or secret.
+- Add Skyriding detection regressions.
 
 # v11.1.1
 

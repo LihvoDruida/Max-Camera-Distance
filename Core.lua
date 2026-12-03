@@ -546,6 +546,19 @@ eventHandlers.PLAYER_MOUNT_DISPLAY_CHANGED = function(event)
     RequestSmartUpdate(event)
     RefreshAfkRelevantState()
 end
+-- Skyriding capability changes after the mount event (takeoff, landing, flight
+-- style switch, entering a zone that forbids skyriding). Without these the
+-- "Skyriding only" mount mode waited for an unrelated event to notice.
+-- Both events are no-ops on clients without skyriding.
+local function OnGlideStateChanged(event)
+    local db = ns.Database and ns.Database.db and ns.Database.db.profile
+    if not (db and db.autoMountZoom) then return end
+    InvalidateRuntimeCaches()
+    RequestSmartUpdate(event)
+end
+eventHandlers.PLAYER_CAN_GLIDE_CHANGED = OnGlideStateChanged
+eventHandlers.PLAYER_IS_GLIDING_CHANGED = OnGlideStateChanged
+
 eventHandlers.UPDATE_SHAPESHIFT_FORM = function(event)
     InvalidateMountCache()
     InvalidateRuntimeCaches()
