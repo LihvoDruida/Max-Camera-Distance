@@ -998,17 +998,57 @@ end
 -- =====================================================================
 -- 7) MOUNT / TRAVEL DETECT
 -- =====================================================================
+-- Skyriding detection.
+--
+-- C_PlayerInfo.GetGlidingInfo() is the client's own answer (Blizzard's vigor,
+-- motion-sickness and skyriding tutorial code all use it): canGlide is true
+-- while the player is on a skyriding-capable mount or form, in Skyriding
+-- flight style, in an area that allows it; isGliding while airborne. Its
+-- returns are documented as plain (not secret) on Retail 12.x, PTR and Forever.
+--
+-- The old check never used it. It trusted an optional LibMountInfo first - and
+-- returned that library's FALSE as final, so an outdated or unaware copy
+-- disabled the mode outright - then the "Flight Style: Skyriding/Steady"
+-- auras, which only describe the chosen style (true on a ground mount too,
+-- unreadable under 12.x aura restrictions). The auras and the library are now
+-- fallbacks for clients without the gliding API, and only a positive answer
+-- from them counts.
+-- (Fields, not locals: this file's main chunk is at Lua 5.1's 200-local limit.)
+Functions.SKYRIDING_STYLE_AURA = 404464
+Functions.STEADY_STYLE_AURA = 404468
+
+function Functions:ReadGlidingCapability()
+    local playerInfo = _G.C_PlayerInfo
+    if type(playerInfo) ~= "table" or type(playerInfo.GetGlidingInfo) ~= "function" then
+        return nil
+    end
+    local ok, isGliding, canGlide = pcall(playerInfo.GetGlidingInfo)
+    if not ok or Compat.IsSecret(isGliding) or Compat.IsSecret(canGlide) then
+        return nil
+    end
+    if isGliding == nil and canGlide == nil then return nil end
+    return (isGliding or canGlide) and true or false
+end
+
 function Functions:IsSkyriding()
+    local capability = self:ReadGlidingCapability()
+    if capability ~= nil then
+        return capability
+    end
+
     if SafeBoolCall(IsMounted) and LibMountInfo and LibMountInfo.IsSkyriding then
         local ok, result = pcall(LibMountInfo.IsSkyriding, LibMountInfo)
-        if ok then
-            return Compat.IsTruthy(result)
+        if ok and Compat.IsTruthy(result) then
+            return true
         end
     end
 
     if (C_UnitAuras and (C_UnitAuras.GetPlayerAuraBySpellID or C_UnitAuras.GetAuraDataByIndex)) or type(_G.UnitBuff) == "function" then
-        if HasPlayerAura(404464) then return true end
-        if HasPlayerAura(404468) then return false end
+        if HasPlayerAura(Functions.STEADY_STYLE_AURA) then return false end
+        if HasPlayerAura(Functions.SKYRIDING_STYLE_AURA) then
+            -- The style aura alone is also present on ground mounts.
+            return self:IsFlyingMountActive() and true or false
+        end
     end
 
     return false
