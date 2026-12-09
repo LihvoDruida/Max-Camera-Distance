@@ -890,6 +890,15 @@ function Functions.GetSoftTargetIconsDesired(db)
     return nil
 end
 
+-- resampleAlwaysSharpen is a global graphics CVar. nil means "leave it to the
+-- game" (the default), so graphics presets and other addons keep control.
+function Functions.GetSharpenDesired(db)
+    local mode = db and db.resampleAlwaysSharpenMode
+    if mode == "on" then return 1 end
+    if mode == "off" then return 0 end
+    return nil
+end
+
 function Functions:GetSoftTargetIconsState()
     local db = DB()
     return {
@@ -3870,7 +3879,7 @@ function Functions:PrintRuntimeStatus()
 
     self:PrintGamePadStatus()
     if IS_FOREVER then
-        self:SendMessage(" - Forever fog: volumeFog=" .. FormatCVar("volumeFog") .. ", interior=" .. FormatCVar("volumeFogInterior") .. ", level=" .. FormatCVar("volumeFogLevel"))
+        self:SendMessage(" - Forever fog: managed=" .. FormatBool(db and db.foreverFogOverride) .. ", volumeFog=" .. FormatCVar("volumeFog") .. ", interior=" .. FormatCVar("volumeFogInterior") .. ", level=" .. FormatCVar("volumeFogLevel"))
         self:SendMessage(" - Forever ground effects: managed=" .. FormatBool(db and db.foreverGroundEffectsOverride) .. ", density=" .. FormatCVar("groundEffectDensity") .. ", distance=" .. FormatCVar("groundEffectDist") .. ", fade=" .. FormatCVar("groundEffectFade"))
     end
 
@@ -4036,16 +4045,22 @@ function Functions:ApplyManagedCVars()
     UpdateCVar("cameraIndirectVisibility", db.cameraIndirectVisibility and 1 or 0)
     UpdateCVar("cameraIndirectOffset", db.cameraIndirectOffset or GetIndirectOffsetDefault())
     UpdateCVar("occludedSilhouettePlayer", db.occludedSilhouettePlayer and 1 or 0)
-    UpdateCVar("resampleAlwaysSharpen", db.resampleAlwaysSharpen and 1 or 0)
+    local sharpen = Functions.GetSharpenDesired(db)
+    if sharpen ~= nil then
+        UpdateCVar("resampleAlwaysSharpen", sharpen)
+    end
     local softTargetIcons = Functions.GetSoftTargetIconsDesired(db)
     if softTargetIcons ~= nil then
         UpdateCVar("SoftTargetIconGameObject", softTargetIcons)
     end
 
     if IS_FOREVER then
-        UpdateCVar("volumeFog", db.volumeFog and 1 or 0)
-        UpdateCVar("volumeFogInterior", db.volumeFogInterior and 1 or 0)
-        UpdateCVar("volumeFogLevel", db.volumeFogLevel)
+        -- Fog belongs to the graphics preset; write it only after opt-in.
+        if db.foreverFogOverride then
+            UpdateCVar("volumeFog", db.volumeFog and 1 or 0)
+            UpdateCVar("volumeFogInterior", db.volumeFogInterior and 1 or 0)
+            UpdateCVar("volumeFogLevel", db.volumeFogLevel)
+        end
         if db.foreverGroundEffectsOverride then
             UpdateCVar("groundEffectDensity", db.groundEffectDensity)
             UpdateCVar("groundEffectDist", db.groundEffectDist)
@@ -4198,7 +4213,13 @@ function Functions:OnCVarUpdate(_, cvarName, value)
         end
         db.occludedSilhouettePlayer = (desired == 1)
     elseif cvarName == "resampleAlwaysSharpen" then
-        local desired = db.resampleAlwaysSharpen and 1 or 0
+        local desired = Functions.GetSharpenDesired(db)
+        if desired == nil then
+            -- "Game setting" mode: graphics presets, the console and other UI
+            -- packs own this CVar. Never revert their changes.
+            NotifyConfigChanged()
+            return
+        end
         if numValue ~= desired then
             UpdateCVar(cvarName, desired)
             return

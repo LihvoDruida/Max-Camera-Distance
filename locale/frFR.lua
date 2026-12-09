@@ -42,6 +42,7 @@ L["REDUCE_UNEXPECTED_MOVEMENT_DESC"] = "Réduit les sauts de caméra lorsque cel
 
 L["RESAMPLE_ALWAYS_SHARPEN"] = "Toujours affiner (Sharpen)"
 L["RESAMPLE_ALWAYS_SHARPEN_DESC"] = "Force l'application d'un filtre de netteté, même si AMD FSR Upscale est désactivé."
+L["RESAMPLE_SHARPEN_MODE_DESC"] = "Réglage graphique global (ResampleAlwaysSharpen) pour tous les personnages. « Réglage du jeu » ne l'écrit jamais : les préréglages graphiques de Blizzard et les packs d'interface gardent le contrôle. Valeur actuelle du jeu : %s."
 
 L["INDIRECT_VISIBILITY"] = "Collision avec le terrain"
 L["INDIRECT_VISIBILITY_DESC"] = "Contrôle la façon dont la caméra interagit avec l'environnement (réduit le clipping à travers les objets)."
@@ -434,6 +435,8 @@ end
 -- Brouillard volumétrique réservé à WoW: Forever
 L["FOREVER_FOG_HEADER"] = "WoW: Forever — Brouillard volumétrique"
 L["FOREVER_FOG_DESC"] = "Réglages graphiques réservés à Forever. Les valeurs par défaut sont lues directement depuis le client du jeu ; les changements écrivent immédiatement la CVar correspondante."
+L["FOREVER_FOG_OVERRIDE"] = "Gérer le brouillard volumétrique"
+L["FOREVER_FOG_OVERRIDE_DESC"] = "Désactivé par défaut : les réglages graphiques du jeu contrôlent le brouillard. À l'activation, l'addon récupère d'abord les valeurs actuelles (l'image ne change pas), puis applique les trois réglages ci-dessous."
 L["FOREVER_VOLUME_FOG"] = "Brouillard volumétrique"
 L["FOREVER_VOLUME_FOG_DESC"] = "Contrôle volumeFog. 0 = désactivé, 1 = activé. Valeur par défaut du jeu : %s."
 L["FOREVER_VOLUME_FOG_INTERIOR"] = "Brouillard volumétrique intérieur"

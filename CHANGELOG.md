@@ -1,5 +1,16 @@
 # Unreleased
 
+- Fix blurry / changed graphics: the addon no longer owns global graphics CVars
+  by default. "Sharpen the Image (FSR)" (resampleAlwaysSharpen) is now a
+  Game setting / Always on / Always off choice; "Game setting" (default) never
+  writes the CVar and no longer reverts changes from Blizzard's graphics menu,
+  the console or UI packs (e.g. EllesmereUI "Optimize Graphics"). Previously it
+  was written on every login (often as 0, because the client default was not yet
+  readable during load) and every outside change was reverted. Only a profile
+  that explicitly saved "on" keeps enforcing it.
+- Forever: volumetric fog (volumeFog, volumeFogInterior, volumeFogLevel) is no
+  longer written on every world entry. It is managed only after enabling the new
+  "Manage Volumetric Fog" toggle, which first captures the current values.
 - Retail live is now 12.1.7 (Interface 120107); add Retail PTR 12.2.0 (Interface 120200).
 - Refresh build snapshots: Retail 71240, Mists Classic 71089, Forever 71139.
 - Fix gamepad CVar discovery: every current client exposes only the global

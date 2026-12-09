@@ -108,6 +108,7 @@ L["VISUAL_UTILITY_HEADER"] = "Visual Utility"
 
 L["RESAMPLE_ALWAYS_SHARPEN"] = "Sharpen the Image (FSR)"
 L["RESAMPLE_ALWAYS_SHARPEN_DESC"] = "Forces the game to apply a sharpness filter (FidelityFX), making the image crisper even without upscaling."
+L["RESAMPLE_SHARPEN_MODE_DESC"] = "Global graphics setting (ResampleAlwaysSharpen) for every character. \"Game setting\" never writes it, so Blizzard's graphics presets and UI packs keep control. Current game value: %s."
 
 L["SOFT_TARGET_INTERACT"] = "Object Interaction Icons"
 L["SOFT_TARGET_INTERACT_DESC"] = "Icons over herbs, ore, mailboxes, portals and NPCs (Soft Target). Displays interaction icons over game objects for easier targeting."
@@ -471,6 +472,8 @@ L["REACTIVE_ZOOM_EASING_LINEAR"] = "Constant (Linear)"
 -- WoW: Forever-only volumetric fog
 L["FOREVER_FOG_HEADER"] = "WoW: Forever — Volumetric Fog"
 L["FOREVER_FOG_DESC"] = "Forever-only graphics controls. Defaults are read from the game client; changing them writes the matching CVar immediately."
+L["FOREVER_FOG_OVERRIDE"] = "Manage Volumetric Fog"
+L["FOREVER_FOG_OVERRIDE_DESC"] = "Off by default: the game's graphics settings control fog. When enabled, the addon first captures the current fog values (so the picture does not change), then keeps the three controls below applied."
 L["FOREVER_VOLUME_FOG"] = "Volumetric Fog"
 L["FOREVER_VOLUME_FOG_DESC"] = "Controls volumeFog. 0 = disabled, 1 = enabled. Game default: %s."
 L["FOREVER_VOLUME_FOG_INTERIOR"] = "Interior Volumetric Fog"

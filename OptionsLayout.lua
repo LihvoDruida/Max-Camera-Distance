@@ -87,7 +87,7 @@ function Layout:Apply(options)
         end
         return true
     end)
-    move(extra, graphics, { "foreverFogHeader", "foreverFogDesc", "volumeFog", "volumeFogInterior", "volumeFogLevel",
+    move(extra, graphics, { "foreverFogHeader", "foreverFogDesc", "foreverFogOverride", "volumeFog", "volumeFogInterior", "volumeFogLevel",
         "foreverEnvironmentHeader", "foreverEnvironmentDesc", "foreverGroundEffectsOverride", "groundEffectDensity",
         "groundEffectDensityReset", "groundEffectDist", "groundEffectDistReset", "groundEffectFade", "groundEffectFadeReset" }, 1)
     root.advancedSettings.order = 8
