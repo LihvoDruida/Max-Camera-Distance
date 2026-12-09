@@ -42,6 +42,7 @@ L["REDUCE_UNEXPECTED_MOVEMENT_DESC"] = "Reduziert Kamerasprünge, wenn die Kamer
 
 L["RESAMPLE_ALWAYS_SHARPEN"] = "Immer nachschärfen"
 L["RESAMPLE_ALWAYS_SHARPEN_DESC"] = "Erzwingt einen Schärfefilter, auch wenn AMD FSR Upscale deaktiviert ist."
+L["RESAMPLE_SHARPEN_MODE_DESC"] = "Globale Grafikeinstellung (ResampleAlwaysSharpen) für alle Charaktere. „Spieleinstellung“ schreibt sie nie, damit Blizzards Grafikvoreinstellungen und UI-Pakete die Kontrolle behalten. Aktueller Spielwert: %s."
 
 L["INDIRECT_VISIBILITY"] = "Kamerakollision"
 L["INDIRECT_VISIBILITY_DESC"] = "Steuert, wie die Kamera mit der Umgebung interagiert (reduziert das Clipping durch Objekte)."
@@ -434,6 +435,8 @@ end
 -- Volumetrischer Nebel nur für WoW: Forever
 L["FOREVER_FOG_HEADER"] = "WoW: Forever — Volumetrischer Nebel"
 L["FOREVER_FOG_DESC"] = "Grafikoptionen nur für Forever. Standardwerte werden direkt aus dem Spielclient gelesen; Änderungen schreiben sofort die entsprechende CVar."
+L["FOREVER_FOG_OVERRIDE"] = "Volumetrischen Nebel verwalten"
+L["FOREVER_FOG_OVERRIDE_DESC"] = "Standardmäßig aus: Die Grafikeinstellungen des Spiels steuern den Nebel. Beim Aktivieren übernimmt das Addon zuerst die aktuellen Nebelwerte (das Bild ändert sich nicht) und wendet danach die drei Einstellungen unten an."
 L["FOREVER_VOLUME_FOG"] = "Volumetrischer Nebel"
 L["FOREVER_VOLUME_FOG_DESC"] = "Steuert volumeFog. 0 = aus, 1 = an. Spielstandard: %s."
 L["FOREVER_VOLUME_FOG_INTERIOR"] = "Volumetrischer Nebel in Innenräumen"

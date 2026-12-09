@@ -249,6 +249,18 @@ local function SetOption(key, value)
             db.groundEffectDist = getNumber("groundEffectDist") or db.groundEffectDist
             db.groundEffectFade = getNumber("groundEffectFade") or db.groundEffectFade
         end
+    elseif IS_FOREVER and key == "foreverFogOverride" and value and not db.foreverFogOverride then
+        -- Same rule as ground effects: opting in must not change the picture,
+        -- so start from the live values chosen by the graphics preset.
+        local getNumber = Compat.SafeGetCVarNumber
+        if getNumber then
+            local fog = getNumber("volumeFog")
+            local interior = getNumber("volumeFogInterior")
+            local level = getNumber("volumeFogLevel")
+            if fog ~= nil then db.volumeFog = (fog == 1) end
+            if interior ~= nil then db.volumeFogInterior = (interior == 1) end
+            if level ~= nil then db.volumeFogLevel = math.floor(math.max(0, math.min(3, level)) + 0.5) end
+        end
     elseif IS_FOREVER and key == "foreverGroundEffectsOverride" and not value and db.foreverGroundEffectsOverride then
         -- Disabling management is an explicit opt-out. Restore all three raw
         -- CVars to the Forever client's built-in defaults BEFORE dropping
@@ -282,6 +294,14 @@ local function SetOption(key, value)
         if ns.Functions and ns.Functions.RefreshAfkMode then
             ns.Functions:RefreshAfkMode(true)
         end
+    elseif key == "resampleAlwaysSharpenMode" then
+        -- Graphics-only: writes at most one CVar, never recomputes the camera.
+        if value == "on" or value == "off" then
+            db.resampleAlwaysSharpen = (value == "on")
+        end
+        if ns.Functions and ns.Functions.ApplyManagedCVars then
+            ns.Functions:ApplyManagedCVars()
+        end
     elseif key == "softTargetIconsMode" then
         -- Writes at most one icon CVar; zoom and camera state stay untouched.
         if value == "on" or value == "off" then
@@ -290,7 +310,7 @@ local function SetOption(key, value)
         if ns.Functions and ns.Functions.ApplyManagedCVars then
             ns.Functions:ApplyManagedCVars()
         end
-    elseif IS_FOREVER and (key == "volumeFog" or key == "volumeFogInterior" or key == "volumeFogLevel"
+    elseif IS_FOREVER and (key == "foreverFogOverride" or key == "volumeFog" or key == "volumeFogInterior" or key == "volumeFogLevel"
         or key == "foreverGroundEffectsOverride" or key == "groundEffectDensity"
         or key == "groundEffectDist" or key == "groundEffectFade") then
         -- Graphics-only Forever settings should not force a camera state
@@ -1707,14 +1727,27 @@ function Config:SetupOptions()
                         order = 21,
                         width = "full",
                     },
-                    resampleAlwaysSharpen = {
-                        type = "toggle",
+                    resampleAlwaysSharpenMode = {
+                        type = "select",
                         name = L["RESAMPLE_ALWAYS_SHARPEN"],
-                        desc = L["RESAMPLE_ALWAYS_SHARPEN_DESC"],
+                        desc = function()
+                            local live = Compat.SafeGetCVar and Compat.SafeGetCVar("resampleAlwaysSharpen")
+                            return (L["RESAMPLE_SHARPEN_MODE_DESC"] or "Global graphics setting (ResampleAlwaysSharpen). \"Game setting\" never writes it, so Blizzard's graphics presets and UI packs keep control. Current game value: %s.")
+                                :format(tostring(live or "?"))
+                        end,
+                        values = function()
+                            return {
+                                game = L["SOFT_TARGET_ICONS_MODE_GAME"] or "Game setting (do not change)",
+                                on = L["SOFT_TARGET_ICONS_MODE_ON"] or "Always on",
+                                off = L["SOFT_TARGET_ICONS_MODE_OFF"] or "Always off",
+                            }
+                        end,
+                        sorting = { "game", "on", "off" },
                         hidden = function() return not SupportsFSRSharpen() end,
-                        get = function() return GetOption("resampleAlwaysSharpen") end,
-                        set = function(_, val) SetOption("resampleAlwaysSharpen", val) end,
-                        order = 21
+                        get = function() return GetOption("resampleAlwaysSharpenMode") or "game" end,
+                        set = function(_, val) SetOption("resampleAlwaysSharpenMode", val) end,
+                        order = 21.5,
+                        width = "full",
                     },
                     softTargetIconsMode = {
                         type = "select",
@@ -1786,6 +1819,16 @@ function Config:SetupOptions()
                         width = "full",
                         hidden = function() return not IS_FOREVER end,
                     },
+                    foreverFogOverride = {
+                        type = "toggle",
+                        name = L["FOREVER_FOG_OVERRIDE"] or "Manage Volumetric Fog",
+                        desc = L["FOREVER_FOG_OVERRIDE_DESC"] or "Off by default: the game's graphics settings control fog. When enabled, the addon first captures the current fog values, then keeps the three controls below applied.",
+                        order = 20.2,
+                        width = "full",
+                        get = function() return GetOption("foreverFogOverride") and true or false end,
+                        set = function(_, val) SetOption("foreverFogOverride", val and true or false) end,
+                        hidden = function() return not IS_FOREVER end,
+                    },
                     volumeFog = {
                         type = "toggle",
                         name = L["FOREVER_VOLUME_FOG"] or "Volumetric Fog",
@@ -1798,6 +1841,7 @@ function Config:SetupOptions()
                         order = 21,
                         width = "full",
                         hidden = function() return not ForeverFogOptionVisible("volumeFog") end,
+                        disabled = function() return not GetOption("foreverFogOverride") end,
                     },
                     volumeFogInterior = {
                         type = "toggle",
@@ -1811,6 +1855,7 @@ function Config:SetupOptions()
                         order = 22,
                         width = "full",
                         hidden = function() return not ForeverFogOptionVisible("volumeFogInterior") end,
+                        disabled = function() return not GetOption("foreverFogOverride") end,
                     },
                     volumeFogLevel = {
                         type = "select",
@@ -1832,6 +1877,7 @@ function Config:SetupOptions()
                         order = 23,
                         width = "full",
                         hidden = function() return not ForeverFogOptionVisible("volumeFogLevel") end,
+                        disabled = function() return not GetOption("foreverFogOverride") end,
                     },
                     foreverEnvironmentHeader = {
                         type = "header",

@@ -102,6 +102,7 @@ L["INDIRECT_VISIBILITY_DESC"] = "控制镜头与环境的交互方式（减少�
 
 L["RESAMPLE_ALWAYS_SHARPEN"] = "始终锐化（FSR）"
 L["RESAMPLE_ALWAYS_SHARPEN_DESC"] = "强制游戏应用锐化滤镜（FidelityFX），即使未开启缩放也能让画面更清晰。"
+L["RESAMPLE_SHARPEN_MODE_DESC"] = "全局图形设置（ResampleAlwaysSharpen），对所有角色生效。“游戏设置”模式从不写入该值，让暴雪图形预设和界面整合包保持控制。当前游戏值：%s。"
 
 L["SOFT_TARGET_INTERACT"] = "软目标交互图标"
 L["SOFT_TARGET_INTERACT_DESC"] = "在游戏对象（邮箱、草药、传送门、NPC）上显示交互图标，便于选中目标。"
@@ -480,6 +481,8 @@ end
 -- 仅限 WoW: Forever 的体积雾
 L["FOREVER_FOG_HEADER"] = "WoW: Forever — 体积雾"
 L["FOREVER_FOG_DESC"] = "仅适用于 Forever 的图形设置。默认值直接从游戏客户端读取；更改后会立即写入对应的 CVar。"
+L["FOREVER_FOG_OVERRIDE"] = "管理体积雾"
+L["FOREVER_FOG_OVERRIDE_DESC"] = "默认关闭：由游戏图形设置控制雾效。启用时，插件会先读取当前雾效值（画面不会改变），之后再应用下面三个设置。"
 L["FOREVER_VOLUME_FOG"] = "体积雾"
 L["FOREVER_VOLUME_FOG_DESC"] = "控制 volumeFog。0 = 关闭，1 = 开启。游戏默认值：%s。"
 L["FOREVER_VOLUME_FOG_INTERIOR"] = "室内体积雾"

@@ -291,7 +291,11 @@ local PROFILE_DEFAULTS = {
     cameraIndirectOffset = defaultIndirectOffset,
     occludedSilhouettePlayer = (defaultOccludedSilhouette == 1) or false,
 
+    -- Legacy boolean, kept for downgrades only. resampleAlwaysSharpen is a
+    -- global graphics CVar; the addon writes it only in an explicit "on"/"off"
+    -- mode. "game" (default) never writes it nor reverts other changes.
     resampleAlwaysSharpen = (defaultSharpen == 1) or false,
+    resampleAlwaysSharpenMode = "game",
     -- Legacy boolean. Kept only so older builds and downgrades still read a
     -- sensible value; it no longer decides whether the addon writes the CVar.
     softTargetInteract = (defaultSoftTarget == 1) or false,
@@ -368,6 +372,8 @@ if IS_FOREVER then
     PROFILE_DEFAULTS.volumeFog = (tonumber(defaultVolumeFog) or 0) == 1
     PROFILE_DEFAULTS.volumeFogInterior = (tonumber(defaultVolumeFogInterior) or 0) == 1
     PROFILE_DEFAULTS.volumeFogLevel = defaultVolumeFogLevel
+    -- Fog is a graphics-preset setting: written only after an explicit opt-in.
+    PROFILE_DEFAULTS.foreverFogOverride = false
     PROFILE_DEFAULTS.foreverGroundEffectsOverride = false
     PROFILE_DEFAULTS.groundEffectDensity = defaultGroundEffectDensity
     PROFILE_DEFAULTS.groundEffectDist = defaultGroundEffectDist
@@ -447,6 +453,11 @@ function Database:ApplyMigrations(profile)
     local legacyShoulder = profile.actionCamShoulder
     local missingShoulderInCombat = (profile.actionCamShoulderInCombat == nil)
     local missingShoulderOutOfCombat = (profile.actionCamShoulderOutOfCombat == nil)
+
+    -- Read before defaults are filled in, so only a value the user actually
+    -- saved can decide the sharpen migration below.
+    local savedSharpenMode = rawget(profile, "resampleAlwaysSharpenMode")
+    local savedSharpen = rawget(profile, "resampleAlwaysSharpen")
 
     for k, v in pairs(PROFILE_DEFAULTS) do
         if profile[k] == nil then
@@ -660,6 +671,16 @@ function Database:ApplyMigrations(profile)
     profile.cameraIndirectOffset = Clamp(tonumber(profile.cameraIndirectOffset) or PROFILE_DEFAULTS.cameraIndirectOffset, 0, 10)
     profile.occludedSilhouettePlayer = NormalizeBoolean(profile.occludedSilhouettePlayer, PROFILE_DEFAULTS.occludedSilhouettePlayer)
     profile.resampleAlwaysSharpen = NormalizeBoolean(profile.resampleAlwaysSharpen, PROFILE_DEFAULTS.resampleAlwaysSharpen)
+    if savedSharpenMode == nil then
+        -- Older builds force-wrote resampleAlwaysSharpen on every login and
+        -- reverted any outside change (graphics presets, other UI packs), and a
+        -- false/missing value switched sharpening OFF. Only an explicit saved
+        -- "on" keeps being enforced; everything else hands the CVar back to the
+        -- game. Migration never writes the CVar itself.
+        profile.resampleAlwaysSharpenMode = (savedSharpen == true) and "on" or "game"
+    elseif savedSharpenMode ~= "game" and savedSharpenMode ~= "on" and savedSharpenMode ~= "off" then
+        profile.resampleAlwaysSharpenMode = "game"
+    end
     profile.softTargetInteract = NormalizeBoolean(profile.softTargetInteract, PROFILE_DEFAULTS.softTargetInteract)
     if profile.softTargetIconsMode ~= "game" and profile.softTargetIconsMode ~= "on" and profile.softTargetIconsMode ~= "off" then
         -- Profiles without an explicit choice of the new mode stop managing the
@@ -671,6 +692,7 @@ function Database:ApplyMigrations(profile)
         profile.volumeFogInterior = NormalizeBoolean(profile.volumeFogInterior, PROFILE_DEFAULTS.volumeFogInterior)
         profile.volumeFogLevel = Clamp(tonumber(profile.volumeFogLevel) or PROFILE_DEFAULTS.volumeFogLevel, 0, 3)
         profile.volumeFogLevel = math.floor(profile.volumeFogLevel + 0.5)
+        profile.foreverFogOverride = NormalizeBoolean(profile.foreverFogOverride, PROFILE_DEFAULTS.foreverFogOverride)
         profile.foreverGroundEffectsOverride = NormalizeBoolean(profile.foreverGroundEffectsOverride, PROFILE_DEFAULTS.foreverGroundEffectsOverride)
         profile.groundEffectDensity = math.floor(Clamp(tonumber(profile.groundEffectDensity) or PROFILE_DEFAULTS.groundEffectDensity, 16, 256) + 0.5)
         profile.groundEffectDist = math.floor(Clamp(tonumber(profile.groundEffectDist) or PROFILE_DEFAULTS.groundEffectDist, 32, 600) + 0.5)
