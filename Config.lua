@@ -1737,6 +1737,32 @@ function Config:SetupOptions()
                         order = 3,
                         width = "full",
                     },
+                    comfortApply = {
+                        type = "execute",
+                        name = function()
+                            local on = ns.Functions and ns.Functions.IsComfortModeApplied and ns.Functions:IsComfortModeApplied()
+                            return (L["COMFORT_APPLY"] or "Comfort Mode (Motion Sickness)") .. (on and (" - " .. (L["STATUS_YES"] or "Yes")) or "")
+                        end,
+                        desc = L["COMFORT_APPLY_DESC"] or "One click: reduce unexpected camera movement, turn off the shoulder camera and dynamic pitch, set camera and screen shake to none, and turn off full-screen Skyriding effects. Shake and Skyriding effects stay the game's own settings; Restore puts your previous values back.",
+                        func = function()
+                            if ns.Functions and ns.Functions.ApplyComfortMode then ns.Functions:ApplyComfortMode() end
+                        end,
+                        order = 3.1,
+                        width = "full",
+                    },
+                    comfortRestore = {
+                        type = "execute",
+                        name = L["COMFORT_RESTORE"] or "Restore Settings from Before Comfort Mode",
+                        desc = L["COMFORT_RESTORE_DESC"] or "Puts back the shake, Skyriding effect and camera settings that were in place before Comfort Mode was applied.",
+                        func = function()
+                            if ns.Functions and ns.Functions.RestoreComfortMode then ns.Functions:RestoreComfortMode() end
+                        end,
+                        hidden = function()
+                            return not (ns.Functions and ns.Functions.IsComfortModeApplied and ns.Functions:IsComfortModeApplied())
+                        end,
+                        order = 3.2,
+                        width = "full",
+                    },
                     indirectVis = {
                         type = "toggle",
                         name = L["INDIRECT_VISIBILITY"],
