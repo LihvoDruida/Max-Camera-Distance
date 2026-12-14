@@ -10,13 +10,14 @@ _G.GetRealmName = function() return "Realm" end
 _G.UnitClass = function() return "Warrior", "WARRIOR" end
 local now = 100
 _G.GetTime = function() return now end
-local world = { mounted = false, taxi = false, vehicle = false, indoors = false, instance = false, combat = false, house = false, editor = false }
+local world = { mounted = false, taxi = false, vehicle = false, indoors = false, instance = false, combat = false, house = false, editor = false, resting = false }
 local zoom = 15
 _G.UnitIsAFK = function() return false end
 _G.IsMounted = function() return world.mounted end
 _G.UnitOnTaxi = function() return world.taxi end
 _G.UnitInVehicle = function() return world.vehicle end
 _G.IsIndoors = function() return world.indoors end
+_G.IsResting = function() return world.resting end
 _G.UnitAffectingCombat = function() return world.combat end
 _G.InCombatLockdown = function() return world.combat end
 _G.GetCameraZoom = function() return zoom end
@@ -266,7 +267,32 @@ assert(evaluate("editor_closed", 20) == 15, "Smart Zoom did not catch up after t
 db.houseZoom = false
 reset()
 
--- 13. Slash command, bindings and events are wired.
+-- 13. Cities and inns: own calm distance while resting; indoor and house win,
+--     combat wins and returns to it, mount wins, leaving the city returns.
+assert(db.cityZoom == false and db.cityZoomFactor == 20, "city defaults changed")
+reset()
+world.resting = true
+assert(evaluate("city_off") == 15, "city distance applied while the option is off")
+db.cityZoom = true
+assert(evaluate("city") == 20 and stateOf() == "city", "city distance not applied")
+world.indoors, db.indoorZoom = true, true
+assert(evaluate("inn") == 12, "indoor distance did not win inside the inn")
+world.indoors = false
+assert(evaluate("inn_left", 20) == 20, "leaving the inn did not return to the city distance")
+world.mounted = true
+assert(evaluate("city_mount") == 35, "mount did not win in the city")
+world.mounted = false
+assert(evaluate("city_dismount", 20) == 20, "dismount did not return to the city distance")
+world.combat = true
+assert(evaluate("city_combat") == 39, "combat did not win in the city")
+world.combat = false
+assert(evaluate("city_combat_end", 20) == 20, "leaving combat did not return to the city distance")
+world.resting = false
+assert(evaluate("city_left", 20) == 15, "leaving the city did not return to the normal distance")
+db.cityZoom = false
+reset()
+
+-- 14. Slash command, bindings and events are wired.
 local core = assert(io.open("Core.lua")):read("*a")
 local bindings = assert(io.open("Bindings.xml")):read("*a")
 local functions = assert(io.open("Functions.lua")):read("*a")
@@ -278,8 +304,8 @@ assert(bindings:find('runOnUp="true"', 1, true), "peek binding does not see key 
 assert(functions:find('command == "peek"', 1, true), "slash command peek missing")
 for _, event in ipairs({ "ZONE_CHANGED", "ZONE_CHANGED_INDOORS",
     "PLAYER_INTERACTION_MANAGER_FRAME_SHOW", "PLAYER_INTERACTION_MANAGER_FRAME_HIDE",
-    "HOUSE_PLOT_ENTERED", "HOUSE_PLOT_EXITED", "HOUSE_EDITOR_MODE_CHANGED" }) do
+    "HOUSE_PLOT_ENTERED", "HOUSE_PLOT_EXITED", "HOUSE_EDITOR_MODE_CHANGED", "PLAYER_UPDATE_RESTING" }) do
     assert(core:find("eventHandlers." .. event .. " =", 1, true), "Core does not handle " .. event)
 end
 
-print("probe_situations: PASS (taxi, vehicle opt-in, indoor distance + doorway delay, combat return indoors, instances, poller, peek, NPC interaction, housing)")
+print("probe_situations: PASS (taxi, vehicle opt-in, indoor distance + doorway delay, combat return indoors, instances, poller, peek, NPC interaction, housing, cities)")
