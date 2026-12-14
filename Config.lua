@@ -1298,7 +1298,15 @@ function Config:SetupOptions()
                         desc = L["CAMERA_ZOOM_SPEED_DESC"] or "Blizzard's own cameraZoomSpeed CVar. Reactive Zoom uses it to work out how long a zoom should take.",
                         min = 1, max = 50, step = 1,
                         hidden = function() return not HasCVar("cameraZoomSpeed") end,
-                        get = function() return tonumber(Compat.SafeGetCVar and Compat.SafeGetCVar("cameraZoomSpeed")) or 20 end,
+                        get = function()
+                            -- While a Smart Zoom / Reactive Zoom transition runs, the
+                            -- CVar holds LibCamera's temporary speed. Show (and let
+                            -- the slider keep) the player's own value instead.
+                            local lib = LibStub and LibStub("MaxCameraDistance-LibCamera-1.0", true)
+                            local pending = lib and lib.GetPendingZoomSpeed and lib:GetPendingZoomSpeed()
+                            if tonumber(pending) then return tonumber(pending) end
+                            return tonumber(Compat.SafeGetCVar and Compat.SafeGetCVar("cameraZoomSpeed")) or 20
+                        end,
                         set = function(_, val)
                             if Compat.SafeSetCVar then Compat.SafeSetCVar("cameraZoomSpeed", val) end
                         end,

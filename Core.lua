@@ -696,8 +696,10 @@ end
 eventHandlers.UNIT_FLAGS = function(event, unit)
     if type(unit) ~= "string" or unit == "player" then return end
     if ns.Functions and ns.Functions.PerfCount then ns.Functions:PerfCount("unitFlags") end
-    local prefix = unit:sub(1, 4)
-    if prefix ~= "part" and prefix ~= "raid" then return end
+    -- Only real group members: partypetN / raidpetN / *target tokens share the
+    -- prefix but are not part of the group-combat decision and only caused
+    -- extra polls for every pet swing.
+    if not (unit:match("^party%d+$") or unit:match("^raid%d+$")) then return end
     local functions = ns.Functions
     if not (functions and functions.NeedsGroupCombatWatch and functions.OnGroupUnitFlags) then return end
     if not functions:NeedsGroupCombatWatch() then return end

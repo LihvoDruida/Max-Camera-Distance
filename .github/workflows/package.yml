@@ -51,9 +51,11 @@ jobs:
       - name: Install Lua 5.1
         run: sudo apt-get update && sudo apt-get install -y lua5.1
 
-      # Camera/world simulator: auto-zoom rules and settings conflicts on
-      # every supported client. Exit status = number of failed checks.
-      - name: Run auto-zoom diagnostics
+      # Static analysis (Lua 5.1 compile, bytecode limits, globals, locales,
+      # TOC/XML) + strict client emulator: combat lockdown, protected frames,
+      # secret values, sync/deferred CVAR_UPDATE, scenarios and fuzzing on
+      # every supported client. Non-zero exit when any check fails.
+      - name: Run diagnostics
         run: lua5.1 diagnostics/run.lua
 
       - name: Print Debug Info
