@@ -611,6 +611,12 @@ L["HOUSE_ZOOM"] = "Use a Separate Distance Inside Your House"
 L["HOUSE_ZOOM_DESC"] = "Outside combat, use its own camera distance inside a house interior. While the house editor is open, Smart Zoom always pauses and leaves the editor's camera alone. Needs Combat Zoom or Mount Zoom to be on."
 L["HOUSE_ZOOM_FACTOR"] = "House Distance"
 L["HOUSE_ZOOM_FACTOR_DESC"] = "Camera distance inside a house interior outside combat."
+L["STATUS_STATE_CITY"] = "City / Inn"
+L["CITY_HEADER"] = "Cities and Inns"
+L["CITY_ZOOM"] = "Use a Separate Distance in Cities and Inns"
+L["CITY_ZOOM_DESC"] = "Outside combat, use its own camera distance while resting (capital cities and inns). Indoor Distance and the house distance win where they apply. Needs Combat Zoom or Mount Zoom to be on."
+L["CITY_ZOOM_FACTOR"] = "City Distance"
+L["CITY_ZOOM_FACTOR_DESC"] = "Camera distance in cities and inns outside combat."
 
 -- Native settings window
 L["UI_OVERVIEW"] = "Overview"
