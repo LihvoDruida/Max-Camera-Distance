@@ -768,7 +768,11 @@ function Emu.New(opts)
         if not W.party and not W.raid then return nil end
         return W.members[idx]
     end
-    env.UnitExists = function(u) if u == "player" then return true end return memberFor(u) ~= nil end
+    env.UnitExists = function(u)
+        if u == "player" then return true end
+        if u == "npc" then return sim.npcUnitExists and sim.npcUnitExists() or false end
+        return memberFor(u) ~= nil
+    end
     env.UnitAffectingCombat = function(u)
         if u == "player" then return W.inCombat end
         local m = memberFor(u)
@@ -832,7 +836,12 @@ function Emu.New(opts)
     env.CloseAllWindows = function() return false end
     env.IsRecipeRepeating = modern and function() return false end or nil
     env.GetCurrentRegion = function() return 3 end
-    env.Enum = { PlayerInteractionType = { Gossip = 3, Merchant = 5, Banker = 8, MailInfo = 17, Barber = 31 } }
+    env.Enum = { PlayerInteractionType = { None = 0, TradePartner = 1, Item = 2, Gossip = 3, QuestGiver = 4,
+        Merchant = 5, TaxiNode = 6, Trainer = 7, Banker = 8, AlliedRaceDetailsGiver = 9, GuildBanker = 10,
+        Registrar = 11, Vendor = 12, PetitionVendor = 13, GuildTabardVendor = 14, TalentMaster = 15,
+        SpecializationMaster = 16, MailInfo = 17, SpiritHealer = 18, AreaSpiritHealer = 19, Binder = 20,
+        Auctioneer = 21, StableMaster = 22, BattleMaster = 23, Transmogrifier = 24, LFGDungeon = 25,
+        VoidStorageBanker = 26, BlackMarketAuctioneer = 27, Barber = 31, CharacterBanker = 67, AccountBanker = 68 } }
 
     local function auraTable(id) return { spellId = id, name = "Aura" .. id } end
     env.C_UnitAuras = {
@@ -1051,6 +1060,54 @@ function Emu.New(opts)
         self:Fire("PLAYER_MOUNT_DISPLAY_CHANGED")
         self:Fire("UNIT_AURA", "player")
     end
+    -- ------------------------------------------------ NPC interaction windows
+    -- world.interactions[type] = true while the client considers the player
+    -- interacting with an NPC/object of that PlayerInteractionType.
+    W.interactions = {}
+    env.C_PlayerInteractionManager = {
+        IsInteractingWithNpcOfType = function(t)
+            if sim.restricted and W.secretInteraction then return Secret(W.interactions[t] == true) end
+            return W.interactions[t] == true
+        end,
+        IsValidNPCInteraction = function(t) return W.interactions[t] == true end,
+        ClearInteraction = function(t)
+            if t then sim:CloseInteraction(t) else for k in pairs(W.interactions) do sim:CloseInteraction(k) end end
+        end,
+    }
+    if opts.noInteractionManager then env.C_PlayerInteractionManager = nil end
+    if opts.secretInteraction then W.secretInteraction = true end
+    -- MailFrame, as the default UI shows it while the mailbox is open.
+    env.MailFrame = sim:NewRegion("Frame", "MailFrame", env.UIParent)
+    env.MailFrame:Hide()
+    local NPC_LESS = { [17] = true } -- mailbox is an object, not a unit
+    local function npcUnitExists()
+        for t in pairs(W.interactions) do if not NPC_LESS[t] then return true end end
+        return false
+    end
+    sim.npcUnitExists = npcUnitExists
+    -- Open an interaction window. o.event = false: the client opens it without
+    -- telling addons (another addon re-opened it, event lost).
+    function sim:OpenInteraction(t, o)
+        o = o or {}
+        W.interactions[t] = true
+        if t == 17 then env.MailFrame:Show() end
+        if o.event ~= false then self:Fire("PLAYER_INTERACTION_MANAGER_FRAME_SHOW", o.reportType or t) end
+    end
+    -- Close it. o.event = false: no HIDE at all (lost event); o.reportType:
+    -- the HIDE carries another type (bank family, gossip -> quest hand-over);
+    -- o.secret: the HIDE payload is a secret value.
+    function sim:CloseInteraction(t, o)
+        o = o or {}
+        if not W.interactions[t] then return end
+        W.interactions[t] = nil
+        if t == 17 then env.MailFrame:Hide() end
+        if o.event == false then return end
+        local payload = o.reportType or t
+        if o.secret and sim.restricted then payload = Secret(payload) end
+        if o.nilType then payload = nil end
+        self:Fire("PLAYER_INTERACTION_MANAGER_FRAME_HIDE", payload)
+    end
+
     function sim:SetAFK(v)
         W.afk = v and true or false
         self:Fire("PLAYER_FLAGS_CHANGED", "player")
@@ -1071,13 +1128,20 @@ function Emu.New(opts)
         if W.members[i] then W.members[i].combat = v end
         self:Fire("UNIT_FLAGS", (W.raid and "raid" or "party") .. i)
     end
+    -- A loading screen closes every NPC window without HIDE events.
+    local function dropInteractions()
+        for t in pairs(W.interactions) do W.interactions[t] = nil end
+        env.MailFrame:Hide()
+    end
     function sim:EnterInstance(kind, difficulty)
+        dropInteractions()
         W.instanceType, W.difficulty = kind or "party", difficulty or 1
         self:Fire("PLAYER_ENTERING_WORLD", false, false)
         self:Fire("ZONE_CHANGED_NEW_AREA")
         self:Fire("LOADING_SCREEN_DISABLED")
     end
     function sim:LeaveInstance()
+        dropInteractions()
         W.instanceType, W.difficulty = "none", 0
         self:Fire("PLAYER_ENTERING_WORLD", false, false)
         self:Fire("ZONE_CHANGED_NEW_AREA")
