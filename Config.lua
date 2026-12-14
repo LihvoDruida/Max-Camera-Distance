@@ -471,6 +471,7 @@ local function StateText(value)
     if value == "mount" then return L["STATUS_STATE_MOUNT"] or "Mount" end
     if value == "indoor" then return L["STATUS_STATE_INDOOR"] or "Indoors" end
     if value == "interaction" then return L["STATUS_STATE_INTERACTION"] or "NPC Interaction" end
+    if value == "house" then return L["STATUS_STATE_HOUSE"] or "House" end
     if value == "normal" then return L["STATUS_STATE_NORMAL"] or "Normal" end
     if value == "manual" then return L["STATUS_STATE_MANUAL"] or "Manual" end
     return L["STATUS_STATE_NONE"] or "None"
@@ -1657,6 +1658,34 @@ function Config:SetupOptions()
                         set = function(_, val) SetOption("indoorReturnDelay", val) end,
                         order = 66.4,
                         disabled = function() return not GetOption("indoorZoom") end,
+                    },
+                    houseHeader = {
+                        type = "header", name = L["HOUSE_HEADER"] or "Player Housing", order = 66.5,
+                        hidden = function() return not (ns.Functions and ns.Functions:SupportsHousing()) end,
+                    },
+                    houseZoom = {
+                        type = "toggle",
+                        name = L["HOUSE_ZOOM"] or "Use a Separate Distance Inside Your House",
+                        desc = L["HOUSE_ZOOM_DESC"] or "Outside combat, use its own camera distance inside a house interior. While the house editor is open, Smart Zoom always pauses and leaves the editor's camera alone. Needs Combat Zoom or Mount Zoom to be on.",
+                        get = function() return GetOption("houseZoom") end,
+                        set = function(_, val) SetOption("houseZoom", val) end,
+                        order = 66.6,
+                        hidden = function() return not (ns.Functions and ns.Functions:SupportsHousing()) end,
+                        disabled = function() return not (GetOption("autoCombatZoom") or GetOption("autoMountZoom")) end,
+                        width = "full",
+                    },
+                    houseZoomFactor = {
+                        type = "range",
+                        name = (L["HOUSE_ZOOM_FACTOR"] or "House Distance") .. " (" .. L["UI_YARDS"] .. ")",
+                        desc = L["HOUSE_ZOOM_FACTOR_DESC"] or "Camera distance inside a house interior outside combat.",
+                        min = 1.0,
+                        max = maxDistance,
+                        step = 1.0,
+                        get = function() return GetOption("houseZoomFactor") end,
+                        set = function(_, val) SetOption("houseZoomFactor", val) end,
+                        order = 66.7,
+                        hidden = function() return not (ns.Functions and ns.Functions:SupportsHousing()) end,
+                        disabled = function() return not GetOption("houseZoom") end,
                     },
                     interactionHeader = { type = "header", name = L["INTERACTION_HEADER"] or "NPC Interaction", order = 67 },
                     interactionZoom = {
