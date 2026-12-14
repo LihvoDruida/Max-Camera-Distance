@@ -204,7 +204,43 @@ f:InvalidateMountCache(); f:InvalidateRuntimeCaches()
 f:UpdateSmartZoomState("after_peek"); advance(0.2)
 assert(zoom == 35, "the mount that started during a peek was not applied after release")
 
--- 11. Slash command, bindings and events are wired.
+-- 11. NPC interaction: closer while a conversation window is open, previous
+--     zoom back afterwards, combat wins, unrelated windows are ignored.
+assert(db.interactionZoom == false and db.interactionZoomFactor == 8, "interaction defaults changed")
+reset()
+db.interactionZoom = true
+db.zoomRestoreSetting = "adaptive"
+evaluate("before_npc")
+zoom = 13 -- the player had scrolled in a little
+f:OnInteractionFrame(true, 5) -- Merchant
+assert(evaluate("merchant") == 8 and stateOf() == "interaction", "merchant window did not zoom in")
+f:OnInteractionFrame(false, 5)
+assert(evaluate("merchant_closed") == 13, "closing the window did not restore the previous zoom (" .. tostring(zoom) .. ")")
+assert(not f:OnInteractionFrame(true, 62), "barber shop (own camera) was treated as an NPC conversation")
+assert(not f:IsInteractionActive(), "ignored window left an interaction open")
+f:OnInteractionFrame(true, 4) -- QuestGiver
+world.combat = true
+evaluate("ambush")
+assert(stateOf() == "combat", "NPC interaction beat combat")
+world.combat = false
+f:OnInteractionFrame(false, 4)
+-- Mounted vendor (e.g. a vendor mount): interaction wins, then mount resumes.
+db.zoomRestoreSetting = "never"
+reset()
+db.interactionZoom = true
+world.mounted = true
+evaluate("mounted")
+f:OnInteractionFrame(true, 5)
+assert(evaluate("mount_vendor") == 8, "mounted NPC interaction did not zoom in")
+f:OnInteractionFrame(false, 5)
+assert(evaluate("mount_vendor_closed") == 35, "mount distance did not resume after the window closed")
+-- A missed HIDE is cleared by a loading screen.
+f:OnInteractionFrame(true, 17)
+assert(f:ClearInteractions() and not f:IsInteractionActive(), "loading screen did not clear a stuck interaction")
+db.interactionZoom = false
+db.zoomRestoreSetting = "never"
+
+-- 12. Slash command, bindings and events are wired.
 local core = assert(io.open("Core.lua")):read("*a")
 local bindings = assert(io.open("Bindings.xml")):read("*a")
 local functions = assert(io.open("Functions.lua")):read("*a")
@@ -214,8 +250,9 @@ for _, name in ipairs({ "MAXCAMDIST_PEEK", "MAXCAMDIST_TOGGLE_COMBAT_ZOOM", "MAX
 end
 assert(bindings:find('runOnUp="true"', 1, true), "peek binding does not see key release")
 assert(functions:find('command == "peek"', 1, true), "slash command peek missing")
-for _, event in ipairs({ "ZONE_CHANGED", "ZONE_CHANGED_INDOORS" }) do
+for _, event in ipairs({ "ZONE_CHANGED", "ZONE_CHANGED_INDOORS",
+    "PLAYER_INTERACTION_MANAGER_FRAME_SHOW", "PLAYER_INTERACTION_MANAGER_FRAME_HIDE" }) do
     assert(core:find("eventHandlers." .. event .. " =", 1, true), "Core does not handle " .. event)
 end
 
-print("probe_situations: PASS (taxi, vehicle opt-in, indoor distance + doorway delay, combat return indoors, instances, poller, peek)")
+print("probe_situations: PASS (taxi, vehicle opt-in, indoor distance + doorway delay, combat return indoors, instances, poller, peek, NPC interaction)")

@@ -636,6 +636,9 @@ eventHandlers.UNIT_EXITING_VEHICLE = OnPlayerVehicleStateChanged
 eventHandlers.UNIT_EXITED_VEHICLE = OnPlayerVehicleStateChanged
 
 eventHandlers.LOADING_SCREEN_DISABLED = function()
+    if ns.Functions and ns.Functions.ClearInteractions then
+        SafeCall(ns.Functions.ClearInteractions, "ClearInteractions", ns.Functions)
+    end
     InvalidateMountCache()
     RequestShoulderRefresh()
     if ns.Functions and ns.Functions.ScheduleStabilizedUpdate then
@@ -683,6 +686,19 @@ local function OnSubZoneChanged(event)
     if db and db.indoorZoom then RequestSmartUpdate(event) end
 end
 eventHandlers.ZONE_CHANGED = OnSubZoneChanged
+
+-- NPC windows (merchant, quest giver, bank, mail...). The type filter lives in
+-- Functions so the same list drives the event and the tests.
+eventHandlers.PLAYER_INTERACTION_MANAGER_FRAME_SHOW = function(event, interactionType)
+    if ns.Functions and ns.Functions.OnInteractionFrame then
+        ns.Functions:OnInteractionFrame(true, interactionType)
+    end
+end
+eventHandlers.PLAYER_INTERACTION_MANAGER_FRAME_HIDE = function(event, interactionType)
+    if ns.Functions and ns.Functions.OnInteractionFrame then
+        ns.Functions:OnInteractionFrame(false, interactionType)
+    end
+end
 eventHandlers.ZONE_CHANGED_INDOORS = OnSubZoneChanged
 eventHandlers.PLAYER_DIFFICULTY_CHANGED = ForceSmartUpdate
 
