@@ -381,7 +381,7 @@ local MOUNT_ZOOM_MODE_ALL = "all"
 local MOUNT_ZOOM_MODE_FLYING = "flying"
 local MOUNT_ZOOM_MODE_SKYRIDING = "skyriding"
 local MOUNT_ZOOM_MODE_FORMS = "forms"
-local RACE_FIRST_PERSON_YARDS = 1
+local RACE_FIRST_PERSON_YARDS = 0
 
 local IsInTravelForm
 
@@ -1287,15 +1287,13 @@ function Functions:IsFlyingTravelContext()
     return false
 end
 
+function Functions:IsPlayerMounted()
+    if SafeBoolCall(IsMounted) then return true end
+    return LibMountInfo and SafeBoolCall(LibMountInfo.IsMounted, LibMountInfo) or false
+end
+
 function Functions:IsTravelFormOnlyActive()
-    if LibMountInfo and LibMountInfo.IsMounted then
-        local ok, mounted = pcall(LibMountInfo.IsMounted, LibMountInfo)
-        if ok and IsTruthySafe(mounted) then
-            return false
-        end
-    elseif SafeBoolCall(IsMounted) then
-        return false
-    end
+    if self:IsPlayerMounted() then return false end
 
     local formIndex = GetShapeshiftForm and GetShapeshiftForm() or nil
     if formIndex and formIndex > 0 and GetShapeshiftFormInfo then
@@ -1340,7 +1338,7 @@ function Functions:ShouldUseMountZoom(db, knownTravelActive)
 end
 
 function Functions:ShouldUseDragonRacingFirstPerson(db)
-    if not (db and db.dragonRacingRaceFirstPerson) then
+    if not (db and db.autoMountZoom and db.dragonRacingRaceFirstPerson) then
         return false
     end
 
@@ -1352,12 +1350,7 @@ function Functions:ShouldUseDragonRacingFirstPerson(db)
 end
 
 function IsInTravelForm()
-    if LibMountInfo and LibMountInfo.IsMounted then
-        local ok, mounted = pcall(LibMountInfo.IsMounted, LibMountInfo)
-        if ok and IsTruthySafe(mounted) then return true end
-    else
-        if SafeBoolCall(IsMounted) then return true end
-    end
+    if Functions:IsPlayerMounted() then return true end
 
     local formIndex = GetShapeshiftForm and GetShapeshiftForm() or nil
     if formIndex and formIndex > 0 and GetShapeshiftFormInfo then
@@ -1410,9 +1403,10 @@ local function ScheduleTransition(delay, callback)
         return
     end
 
-    transitionTimer = true
+    local token = {}
+    transitionTimer = token
     C_Timer.After(delay, function()
-        if transitionTimer ~= true then return end
+        if transitionTimer ~= token then return end
         transitionTimer = nil
         callback()
     end)
@@ -1631,11 +1625,15 @@ local function ApplyZoomTransition(targetYards, transitionTime, capYards)
         end
 
         local myToken = stateToken
-        ScheduleTransition((transitionTime or 0) + 0.05, function()
+        -- The native move starts next frame and speed is limited to 50 yd/s.
+        -- Do not lower the ceiling halfway through a fast long-distance move.
+        local current = Functions:ReadCameraZoom()
+        local travel = current and math_abs(current - targetYards) / 50 or 0
+        ScheduleTransition(math.max(transitionTime or 0, travel) + 0.05, function()
             -- If state changed since scheduling, ignore (prevents stale restore)
             if myToken ~= stateToken then return end
-            ApplyZoomCap(capYards)
             runtimeCache.pendingZoomCap = nil
+            if not Functions:IsHouseEditorActive() then ApplyZoomCap(capYards) end
         end)
         runtimeCache.pendingZoomCap = transitionTimer and capYards or nil
     else
@@ -2344,14 +2342,8 @@ local function ResolveZoomTarget(db, includeDiagnostics)
         targetPresetId = presetId
     elseif state == ZOOM_STATE_MOUNT then
         targetDistanceKey = "mountZoomFactor"
-        if signals.dragonRacingFirstPerson then
-            targetYards = RACE_FIRST_PERSON_YARDS
-            targetSourceType = "dragonrace_first_person"
-            targetPresetId = "dragonrace_first_person"
-        else
-            targetYards, targetSourceType, targetPresetId = GetDistanceValue(db, targetDistanceKey)
-            targetYards = targetYards or db.mountZoomFactor or db.maxZoomFactor or maxYards
-        end
+        targetYards, targetSourceType, targetPresetId = GetDistanceValue(db, targetDistanceKey)
+        targetYards = targetYards or db.mountZoomFactor or db.maxZoomFactor or maxYards
     elseif state == Functions.ZOOM_STATE_INTERACTION then
         targetDistanceKey = "interactionZoomFactor"
         targetYards = NormalizeTargetYards(db.interactionZoomFactor or 8)
@@ -2693,9 +2685,12 @@ local function EnterAfkMode(db)
     ResolveOptionalLibs()
     afkCamera.state, afkCamera.cap, afkCamera.context = ResolveZoomTarget(db)
     afkCamera.profile, afkCamera.smartState = db, currentZoomState
-    afkCamera.zoom = peek and peek.zoom or Functions:ReadCameraZoom()
+    local pending = pendingReturnInfo or (peek and peek.pending)
+    local returning = pending and pending.profile == db and pending.state == afkCamera.state
+        and pending.target == afkCamera.cap
+    afkCamera.zoom = returning and pending.destination or (peek and peek.zoom) or Functions:ReadCameraZoom()
     -- A peek already moved the camera even when AFK zoom itself is disabled.
-    afkCamera.changedZoom = peek ~= nil
+    afkCamera.changedZoom = peek ~= nil or returning == true
     afkActive = true
     afkResumeAfterCombat = false
 
@@ -2935,13 +2930,6 @@ if UISpecialFrames and safeExitFrame.GetName then
 end
 
 local raceFirstPersonApplied = false
-
-local function ApplyRaceFirstPersonZoom()
-    ApplyZoomCap(RACE_FIRST_PERSON_YARDS)
-    if LibCamera and LibCamera.SetZoomUsingCVar then
-        SafeLibCall(LibCamera, "SetZoomUsingCVar", RACE_FIRST_PERSON_YARDS, 0.20)
-    end
-end
 
 -- Linear cross-fade between "fully centred" at fadeEnd yards and "full
 -- shoulder offset" at fadeStart yards. Both edges are configurable now; they
@@ -3261,20 +3249,16 @@ function Functions:UpdateActionCam()
 
     local shoulderApplied = shoulderWanted and blockersReady
     if shoulderManaged and dragonRaceFirstPerson then
-        if not raceFirstPersonApplied then
-            raceFirstPersonApplied = true
-        end
-        ApplyRaceFirstPersonZoom()
+        -- Only Smart Zoom owns the distance. This path runs on every
+        -- shoulder refresh, even while Peek or AFK has the camera.
+        raceFirstPersonApplied = true
         shoulderHandlerFrame:Hide()
         shoulderHandlerFrame:ResetPolling()
         shoulderHandlerFrame.lastZoom = -1
         shoulderHandlerFrame.lastOffset = nil
         self:UpdateOwnedActionCamCVar("test_cameraOverShoulder", 0)
     else
-        if raceFirstPersonApplied then
-            raceFirstPersonApplied = false
-            self:ScheduleStabilizedUpdate({ 0, 0.05, 0.20 }, true)
-        end
+        raceFirstPersonApplied = false
 
         if shoulderManaged and shoulderApplied then
             shoulderHandlerFrame:Show()
@@ -3877,6 +3861,9 @@ function Functions:UpdateSmartZoomState(event)
             NotifyConfigChanged()
         end)
         pendingReturnInfo = {
+            -- The preset and the saved wheel distance are distinct. Temporary
+            -- camera modes must resume the actual destination of the return.
+            profile = db, state = newState, destination = appliedTargetYards,
             kind = returnKind,
             context = returnContext,
             delay = delay,
@@ -4049,6 +4036,17 @@ function Functions:IsPeekActive()
     return self._peek ~= nil
 end
 
+function Functions:ReleaseCameraTransition()
+    self._peek = nil
+    stateToken = stateToken + 1
+    CancelTransition()
+    if LibCamera and LibCamera.IsZooming and LibCamera:IsZooming() then
+        SafeLibCall(LibCamera, "StopZooming")
+    elseif ns.ReactiveZoom and ns.ReactiveZoom.ResetTarget then
+        ns.ReactiveZoom:ResetTarget()
+    end
+end
+
 function Functions:BeginPeek()
     -- The house editor owns its camera; AFK owns the camera while it runs.
     if self._peek or afkActive or self:IsHouseEditorActive() then return false end
@@ -4060,7 +4058,7 @@ function Functions:BeginPeek()
     -- A return delay that was still running (combat just ended, a dismount)
     -- is cancelled below; remember it so the release can finish it.
     local pending = pendingReturnInfo
-    self._peek = { zoom = zoom, pendingFireAt = pending and pending.fireAt or nil }
+    self._peek = { zoom = zoom, pending = pending, profile = db }
     stateToken = stateToken + 1
     CancelTransition()
     ApplyZoomTransition(maxYards, db.zoomTransitionTime or 0.5, maxYards)
@@ -4076,10 +4074,10 @@ function Functions:EndPeek()
     local db = DB()
     if not db then return true end
 
-    local capYards, targetYards, _
+    local capYards, targetYards, state
     local smart = db.autoCombatZoom or db.autoMountZoom
     if smart then
-        _, targetYards = ComputeDesiredState(db)
+        state, targetYards = ComputeDesiredState(db)
         capYards = self:GetSmartZoomCapYards(db, targetYards)
     else
         capYards = (GetDistanceValue(db, "maxZoomFactor")) or db.maxZoomFactor
@@ -4090,10 +4088,15 @@ function Functions:EndPeek()
     -- state the camera was leaving. Finish that return - now if its delay ran
     -- out during the peek, otherwise when the rest of it has passed.
     local remaining = nil
-    if smart and peek.pendingFireAt and targetYards then
-        remaining = peek.pendingFireAt - (GetTime and GetTime() or 0)
+    local pending = peek.pending
+    if smart and peek.profile ~= db then
+        self:AdjustCamera(true)
+        return true
+    end
+    if smart and pending and pending.state == state and pending.target == targetYards then
+        remaining = pending.fireAt - (GetTime and GetTime() or 0)
         if remaining <= 0 or not (C_Timer and C_Timer.After) then
-            restoreYards, remaining = targetYards, nil
+            restoreYards, remaining = pending.destination, nil
         end
     end
     stateToken = stateToken + 1
@@ -4101,9 +4104,23 @@ function Functions:EndPeek()
     ApplyZoomTransition(math.min(restoreYards, capYards), db.zoomTransitionTime or 0.5, capYards)
     if remaining then
         local myToken = stateToken
+        pendingReturnInfo = pending
+        if CameraStateController then CameraStateController:SetPendingReturn(pending) end
         C_Timer.After(remaining, function()
             if myToken ~= stateToken or Functions._peek or afkActive then return end
-            Functions:UpdateSmartZoomState("manual_update")
+            if pendingReturnInfo ~= pending then return end
+            Functions:InvalidateRuntimeCaches()
+            local live = DB()
+            if not live or Functions:IsHouseEditorActive() then return end
+            local liveState, liveTarget = ComputeDesiredState(live)
+            if live ~= db or state ~= liveState or liveTarget ~= targetYards then
+                Functions:AdjustCamera(true)
+                return
+            end
+            stateToken = stateToken + 1
+            CancelTransition()
+            ApplyZoomTransition(pending.destination, live.zoomTransitionTime or 0.5,
+                Functions:GetSmartZoomCapYards(live, liveTarget))
         end)
     end
     -- A state that changed during the peek takes over from here.
@@ -4625,6 +4642,10 @@ function Functions:AdjustCamera(forceNow, reason)
         if afkCamera.exiting or currentZoomState ~= ZOOM_STATE_MANUAL
             or runtimeCache.pendingZoomCap ~= manualTargetYards then
             stateToken = stateToken + 1
+            if currentZoomState ~= ZOOM_STATE_MANUAL and LibCamera and LibCamera.IsZooming
+                and LibCamera:IsZooming() and not (ns.ReactiveZoom and ns.ReactiveZoom.wheelActive) then
+                SafeLibCall(LibCamera, "StopZooming")
+            end
             currentZoomState = ZOOM_STATE_MANUAL
             if CameraStateController and CameraStateController.SetState then
                 CameraStateController:SetState(ZOOM_STATE_MANUAL, manualTargetYards, "manual", "manual_mode")

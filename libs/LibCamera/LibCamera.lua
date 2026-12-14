@@ -2,7 +2,7 @@
 ---------------
 -- LIBCAMERA --
 ---------------
-local MAJOR, MINOR = "MaxCameraDistance-LibCamera-1.0", 5;
+local MAJOR, MINOR = "MaxCameraDistance-LibCamera-1.0", 6;
 local LibCamera = LibStub:NewLibrary(MAJOR, MINOR);
 
 if (not LibCamera) then
@@ -47,7 +47,7 @@ local function FrameOnUpdate(self, elapsed)
     end
 
     for k, func in pairs(onUpdateSnapshot) do
-        if (func() == nil) then
+        if onUpdateFunc[k] == func and func() == nil then
             onUpdateFunc[k] = nil;
         end
     end
@@ -81,10 +81,6 @@ local function CancelOnUpdateFunc(func)
     if (onUpdateFunc[func]) then
         -- remove from the list
         onUpdateFunc[func] = nil;
-
-        if (func.callback) then
-            func.callback(true);
-        end
     end
 end
 
@@ -179,18 +175,12 @@ local function easeInOutQuad(t, b, c, d)
 end
 
 local function getEaseVelocity(easingFunc, increment, t, b, c, d, ...)
-    -- approximate the velocity of the easing function at the given time
-    local halfIncrement = increment/2.0;
-
-    if (t > halfIncrement and (t + halfIncrement < d)) then
-        return (easingFunc(t + halfIncrement, b, c, d, ...) - easingFunc(t - halfIncrement, b, c, d, ...))/increment;
-    elseif (t < halfIncrement and (t + increment < d)) then
-        -- before halfIncrement, which means that can can't trust anything before t
-        return (easingFunc(t + increment, b, c, d, ...) - easingFunc(t, b, c, d, ...))/increment;
-    elseif (t + halfIncrement > d) then
-        -- after the last increment, can't go beyond d
-        return (easingFunc(t, b, c, d, ...) - easingFunc(t - increment, b, c, d, ...))/increment;
-    end
+    -- Clamp the derivative window at both ends, including short animations
+    -- and exact half-frame boundaries where the old branches returned nil.
+    local left = math.max(0, t - increment / 2)
+    local right = math.min(d, t + increment / 2)
+    if right <= left then return 0 end
+    return (easingFunc(right, b, c, d, ...) - easingFunc(left, b, c, d, ...)) / (right - left)
 end
 
 local function rebaseEaseTime(easingFunc, precision, x, t, b, c, d, ...)
@@ -255,7 +245,7 @@ end
 
 local easingZoom;
 local MAX_POS_ERROR = 0.5;
-function LibCamera:SetZoom(endValue, duration, easingFunc, callback)
+function LibCamera:SetZoom(endValue, duration, easingFunc, callback, noCorrection)
 
     -- print("SetZoom", endValue, duration)
 
@@ -274,6 +264,7 @@ function LibCamera:SetZoom(endValue, duration, easingFunc, callback)
     local beginValue;
     local change;
     local frameCount = 0;
+    local deadline;
 
     -- create a closure, for OnUpdate
     local func = function()
@@ -281,6 +272,7 @@ function LibCamera:SetZoom(endValue, duration, easingFunc, callback)
         -- func() gets called one frame after SetZoom(). This is why we set the values here!
         local currentTime = GetTime();
         beginTime = beginTime or currentTime;
+        deadline = deadline or currentTime + duration + 0.25;
         beginValue = beginValue or safeGetCameraZoom();
         if beginValue == nil then self:StopZooming(); return nil; end
         change = change or (endValue - beginValue);
@@ -293,7 +285,7 @@ function LibCamera:SetZoom(endValue, duration, easingFunc, callback)
         local beyondPosition = (change > 0 and currentValue >= endValue) or (change < 0 and currentValue <= endValue);
 
         -- Still in time and not yet beyond destination position.
-        if not beyondPosition and beginTime + duration > currentTime then
+        if change ~= 0 and not beyondPosition and currentTime < deadline and beginTime + duration > currentTime then
 
             local interval = 1.0/60.0;
 
@@ -334,13 +326,6 @@ function LibCamera:SetZoom(endValue, duration, easingFunc, callback)
                 speed = (endValue - currentValue)/interval;
             end
 
-            -- speed didn't return, which generally means that the duration was shorter than the framerate
-            if (not speed) then
-                return nil;
-            end
-
-
-
             if (speed > 0) then
                 MoveViewOutStart(speed/zoomSpeed);
             elseif (speed < 0) then
@@ -351,26 +336,15 @@ function LibCamera:SetZoom(endValue, duration, easingFunc, callback)
             return true;
         else
 
-            -- we're done, either out of time, or beyond position
-            self:StopZooming();
-
-            -- Make a correction when reactive zoom misses the target.
-            -- 0.05 is the smallest increment possible for OldCameraZoomIn/OldCameraZoomOut.
-            if (math.abs(currentValue - endValue) > 0.05) then
-                -- print("Ups, going back from", currentValue, "to", endValue)
-                self:SetZoomUsingCVar(endValue, .1, callback);
-                return nil;
+            -- Detach before stopping. Only the final leg owns completion.
+            easingZoom.callback = nil
+            self:StopZooming()
+            local missed = math.abs(currentValue - endValue) > 0.05
+            if missed and not noCorrection then
+                self:SetZoomUsingCVar(endValue, 0.1, callback)
+            elseif callback then
+                callback(missed)
             end
-
-            -- call the callback if provided
-            if (callback) then
-                -- Not necessary to call callback() here, because it was already called as easingZoom.callback by StopZooming() above.
-                -- callback();
-
-                if (easingZoom) then
-                    easingZoom.callback = nil;
-                end
-            end;
             return nil;
         end
     end
@@ -389,7 +363,7 @@ local cvarZoom;
 -- original on failure made the next transition capture the temporary speed
 -- (as low as 0.002778) as the "original". The client then saved that speed to
 -- Config.wtf, and plain wheel zoom stayed broken even with every addon off.
-local oldSpeed;
+local oldSpeed, overrideSpeed;
 local restoreFrame;
 
 -- Optional persistent store supplied by the host addon (a SavedVariables
@@ -422,7 +396,11 @@ end
 function LibCamera:RestoreZoomSpeed()
     if not oldSpeed then return true; end
     if cvarZoom then return false; end -- the active transition restores it when done
-    if safeSetCVar("cameraZoomSpeed", oldSpeed) then
+    -- A player or another addon may have changed speed during our move.
+    local current = safeGetCVarNumber("cameraZoomSpeed")
+    local replaced = current and overrideSpeed and math.abs(current - overrideSpeed) > 0.0001
+    if replaced or safeSetCVar("cameraZoomSpeed", oldSpeed) then
+        overrideSpeed = nil
         oldSpeed = nil;
         persistOriginalSpeed(nil);
         if restoreFrame and restoreFrame.UnregisterEvent then
@@ -467,8 +445,10 @@ function LibCamera:SetZoomUsingCVar(endValue, duration, callback)
     local requestedSpeed = math.abs(change / duration);
     local speed = math.max(MIN_ZOOM_SPEED, math.min(50, requestedSpeed));
 
-    local startTime = GetTime();
-    local endTime = startTime + duration;
+    -- Native input starts next frame. A capped speed needs more time than
+    -- requested for a long move, even with a very short transition slider.
+    local travelTime = math.abs(change) / speed
+    local endTime
 
     -- Capture the player's speed only when no earlier override is still
     -- waiting to be restored; otherwise the temporary value would be taken for
@@ -491,9 +471,10 @@ function LibCamera:SetZoomUsingCVar(endValue, duration, callback)
             oldSpeed = nil;
             persistOriginalSpeed(nil);
         end
-        return self:SetZoom(endValue, duration, nil, callback);
+        return self:SetZoom(endValue, duration, nil, callback, true);
     end
 
+    overrideSpeed = safeGetCVarNumber("cameraZoomSpeed") or speed
     local triggeredZoom = false;
 
     local lastValue = safeGetCameraZoom() or beginValue;
@@ -501,42 +482,29 @@ function LibCamera:SetZoomUsingCVar(endValue, duration, callback)
         -- trigger zoom only once but ON THE NEXT FRAME
         -- this is because you can only do one CameraZoom___ function once a frame
         if (not triggeredZoom) then
-            -- actually trigger the zoom
-            -- second parameter is just to let other addons know that this is zoom triggered by an addon
-            if (change > 0) then
-                if (type(CameraZoomOut) == "function") then pcall(CameraZoomOut, change, true); end;
-            elseif (change < 0) then
-                if (type(CameraZoomIn) == "function") then pcall(CameraZoomIn, -change, true); end;
+            local move = CameraZoomIn
+            if change > 0 then move = CameraZoomOut end
+            if type(move) ~= "function" or not pcall(move, math.abs(change), true) then
+                self:StopZooming()
+                return nil
             end
-
+            endTime = GetTime() + travelTime + 0.05
             triggeredZoom = true;
         end
 
         local currentValue = safeGetCameraZoom();
         if currentValue == nil then self:StopZooming(); return nil; end
 
-        -- check if we've got beyond the position that we were aiming for
-        -- local beyondPosition = (change > 0 and currentValue >= endValue) or (change < 0 and currentValue <= endValue);
-        local goingWrongWay = (change > 0 and lastValue > currentValue) or (change < 0 and lastValue < currentValue);
-        local timeOver = endTime < GetTime()
+        local reached = math.abs(endValue - currentValue) <= 0.0005
+            or (change > 0 and currentValue >= endValue) or (change < 0 and currentValue <= endValue)
+        local reversed = (change > 0 and currentValue < lastValue) or (change < 0 and currentValue > lastValue)
+        lastValue = currentValue
+        if not reached and not reversed and GetTime() < endTime then return true end
 
-        lastValue = currentValue;
-
-        if (not timeOver and not goingWrongWay) then
-            -- we're still zooming or we should be
-            return true;
-        else
-            -- we should have stopped zooming
-            self:StopZooming();
-            if (callback) then
-                callback();
-
-                if (cvarZoom) then
-                    cvarZoom.callback = nil;
-                end
-            end;
-            return nil;
-        end
+        cvarZoom.callback = nil
+        self:StopZooming(reversed)
+        if callback then callback(not reached) end
+        return nil
     end
 
     -- register OnUpdate, to call every frame until done
@@ -556,15 +524,9 @@ function LibCamera:CustomZoom(zoomFunction, callback)
         local speed = zoomFunction();
 
         if (not speed) then
-            -- zoom function returned nil, stop the camera zoom, unregister the function
-            self:StopZooming();
-            if (callback) then
-                callback();
-
-                if (customZoom) then
-                    customZoom.callback = nil;
-                end
-            end
+            customZoom.callback = nil
+            self:StopZooming()
+            if callback then callback(false) end
             return nil;
         end
 
@@ -600,7 +562,7 @@ end
 -- will have no effect.
 function LibCamera:StopZooming(not_really)
 
-    -- print("StopZooming")
+    local active = easingZoom or customZoom or cvarZoom
 
     -- if we currently have something running, make sure to cancel it!
     if (easingZoom) then
@@ -624,9 +586,8 @@ function LibCamera:StopZooming(not_really)
         self:RestoreZoomSpeed();
     end
 
-    if not_really then return end
-
-    reallyStopZooming();
+    if not not_really then reallyStopZooming() end
+    if active and active.callback then active.callback(true) end
 end
 
 
@@ -679,19 +640,10 @@ function LibCamera:Yaw(endValue, duration, easingFunc, callback)
 
             return true;
         else
-            -- stop the camera, we're there
-            lastYaw = nil;
-            self:StopYawing();
-
-            -- call the callback if provided
-            if (callback) then
-                callback();
-
-                if (easingYaw) then
-                    easingYaw.callback = nil;
-                end
-            end
-
+            lastYaw = nil
+            easingYaw.callback = nil
+            self:StopYawing()
+            if callback then callback(false) end
             return nil;
         end
     end
@@ -766,6 +718,7 @@ function LibCamera:IsYawing()
 end
 
 function LibCamera:StopYawing()
+    local active = easingYaw
     local yawAmount;
 
     -- if we currently have something running, make sure to cancel it!
@@ -796,6 +749,7 @@ function LibCamera:StopYawing()
     MoveViewLeftStop();
     MoveViewRightStop();
 
+    if active and active.callback then active.callback(true) end
     return yawAmount;
 end
 
@@ -840,20 +794,10 @@ function LibCamera:Pitch(endValue, duration, easingFunc, callback)
 
             return true;
         else
-            lastPitch = nil;
-
-            -- stop the camera, we're there
-            self:StopPitching();
-
-            -- call the callback if provided
-            if (callback) then
-                callback();
-
-                if (easingPitch) then
-                    easingPitch.callback = nil;
-                end
-            end
-
+            lastPitch = nil
+            easingPitch.callback = nil
+            self:StopPitching()
+            if callback then callback(false) end
             return nil;
         end
     end
@@ -870,6 +814,7 @@ function LibCamera:IsPitching()
 end
 
 function LibCamera:StopPitching()
+    local active = easingPitch
     local pitchAmount;
 
     -- if we currently have something running, make sure to cancel it!
@@ -888,6 +833,7 @@ function LibCamera:StopPitching()
     MoveViewUpStop();
     MoveViewDownStop();
 
+    if active and active.callback then active.callback(true) end
     return pitchAmount;
 end
 

@@ -1,5 +1,15 @@
 # Unreleased
 
+- Respect the native zoom speed limit on long moves. Bound fallback easing,
+  complete callbacks once and preserve external zoom speed edits.
+- Cancel stale transitions on view changes, manual control and housing editor
+  entry. Preserve the adaptive return distance through AFK and repeated peeks.
+- Drop acceleration on wheel reversal. Disabling Reactive Zoom leaves active
+  Smart Zoom transitions alone.
+- Let Smart Zoom alone drive race first person while Mount Zoom is enabled.
+  Trust a positive native mount signal even when LibMountInfo disagrees.
+- Exercise the bundled camera library directly in the diagnostics suite.
+
 - Fix flight paths: the taxi ride was read only at PLAYER_CONTROL_LOST /
   GAINED, but UnitOnTaxi can change a moment later without an event. The ride
   then got no mount distance, or the camera stayed in the mount state after

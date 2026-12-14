@@ -1,14 +1,14 @@
 -- Max Camera Distance: auto-zoom and settings-conflict diagnostics.
 --   lua5.1 diagnostics/run.lua [flavor ...]
 -- Every scenario starts from a fresh simulated client and a fresh profile.
--- Exit status = number of failed checks.
+-- Exit with a nonzero status on any failure.
 local print = print
 local Sim = dofile("diagnostics/sim.lua")
 
 local flavors = { ... }
 if #flavors == 0 then flavors = { "retail", "era", "tbc", "titan", "mists", "forever" } end
 
-local failures, passes = 0, 0
+local failures, passes = 0, dofile("diagnostics/motion.lua")
 local currentFlavor
 local function check(name, ok, detail)
     if ok then
@@ -464,6 +464,102 @@ scenario("random world", function(flavor)
 end)
 
 -- ---------------------------------------------------------------------------
+scenario("camera ownership during transitions", function(flavor)
+    local sim = NewSim(flavor, { zoomTransitionTime = 1 })
+    Change(sim, "mounted", true, "PLAYER_MOUNT_DISPLAY_CHANGED"); sim:Advance(0.2)
+    sim:DB().autoMountZoom, sim:DB().autoCombatZoom = false, false
+    sim.ns.Functions:AdjustCamera(true)
+    sim:Advance(2)
+    check("manual mode cancels the previous animation", near(sim:Zoom(), 15), fmt(sim:Zoom()))
+
+    sim = NewSim(flavor, { worldCombatReturnDelay = 2, afkMode = true, afkDelay = 0, afkHideUI = false })
+    WheelTo(sim, 12)
+    Change(sim, "combat", true, "PLAYER_REGEN_DISABLED"); sim:Advance(1)
+    Change(sim, "combat", false, "PLAYER_REGEN_ENABLED"); sim:Advance(0.3)
+    sim:Slash("peek down"); sim:Advance(3); sim:Slash("peek up"); sim:Advance(1)
+    check("peek retains the adaptive return destination", near(sim:Zoom(), 12), fmt(sim:Zoom()))
+    WheelTo(sim, 11)
+    Change(sim, "combat", true, "PLAYER_REGEN_DISABLED"); sim:Advance(1)
+    Change(sim, "combat", false, "PLAYER_REGEN_ENABLED"); sim:Advance(0.3)
+    Change(sim, "afk", true, "PLAYER_FLAGS_CHANGED"); sim:Advance(3)
+    Change(sim, "afk", false, "PLAYER_FLAGS_CHANGED"); sim:Advance(1)
+    check("AFK during pending return keeps pre-combat zoom", near(sim:Zoom(), 11), fmt(sim:Zoom()))
+
+    sim = NewSim(flavor, { reactiveZoom = true })
+    sim.ns.ReactiveZoom:Refresh()
+    CameraZoomOut(); CameraZoomIn()
+    sim:Advance(1)
+    check("wheel reversal drops acceleration", near(sim:Zoom(), 13), fmt(sim:Zoom()))
+    WheelTo(sim, 15)
+    CameraZoomOut(); CameraZoomOut(4)
+    check("external zoom clears reactive target", sim.ns.ReactiveZoom:GetStatus().target == nil)
+    WheelTo(sim, 15)
+    Change(sim, "mounted", true, "PLAYER_MOUNT_DISPLAY_CHANGED"); sim:Advance(0.15)
+    sim:DB().reactiveZoom = false
+    sim.ns.ReactiveZoom:Refresh()
+    sim:Advance(1)
+    check("uninstalling wheel easing preserves mount transition", near(sim:Zoom(), 30), fmt(sim:Zoom()))
+
+    if flavor == "retail" then
+        sim = NewSim(flavor, { zoomTransitionTime = 1, smartZoomLimitsMaxDistance = true })
+        Change(sim, "mounted", true, "PLAYER_MOUNT_DISPLAY_CHANGED"); sim:Advance(2)
+        Change(sim, "mounted", false, "PLAYER_MOUNT_DISPLAY_CHANGED"); sim:Advance(0.2)
+        Change(sim, "houseEditor", true, "HOUSE_EDITOR_MODE_CHANGED"); sim:Advance(2)
+        check("editor cancels running zoom and delayed cap", near(sim:Zoom(), 30) and near(sim:Cap(), 30), fmt(sim:Zoom()))
+        Change(sim, "houseEditor", false, "HOUSE_EDITOR_MODE_CHANGED"); sim:Advance(2)
+        check("editor close restores target", near(sim:Zoom(), 15))
+    end
+end)
+
+scenario("optional mount provider disagrees with the client", function(flavor)
+    local sim = NewSim(flavor)
+    LibStub.libs["LibMountInfo-1.1"] = { IsMounted = function() return false end }
+    sim.world.mounted = true
+    sim.ns.Functions:AdjustCamera(true); sim:Advance(1)
+    check("native mount wins over stale library", near(sim:Zoom(), 30))
+    sim.world.form = 3
+    check("mounted player is not a travel form", not sim.ns.Functions:IsTravelFormOnlyActive())
+end)
+
+scenario("saved views and temporary states", function(flavor)
+    local sim = NewSim(flavor, { worldCombatReturnDelay = 2 })
+    Change(sim, "combat", true, "PLAYER_REGEN_DISABLED"); sim:Advance(1)
+    Change(sim, "combat", false, "PLAYER_REGEN_ENABLED"); sim:Advance(0.2)
+    sim.camera.zoom = 19
+    SetView(2); sim:Advance(3)
+    check("SetView supersedes delayed combat return", near(sim:Zoom(), 19), fmt(sim:Zoom()))
+    Change(sim, "mounted", true, "PLAYER_MOUNT_DISPLAY_CHANGED"); sim:Advance(0.15)
+    sim.camera.zoom = 21
+    ResetView(2); sim:Advance(2)
+    check("ResetView supersedes active transition", near(sim:Zoom(), 21), fmt(sim:Zoom()))
+
+    sim = NewSim(flavor, { worldCombatReturnDelay = 3 })
+    WheelTo(sim, 12)
+    Change(sim, "combat", true, "PLAYER_REGEN_DISABLED"); sim:Advance(1)
+    Change(sim, "combat", false, "PLAYER_REGEN_ENABLED"); sim:Advance(0.2)
+    for i = 1, 2 do
+        sim:Slash("peek down"); sim:Advance(0.4); sim:Slash("peek up"); sim:Advance(0.4)
+    end
+    sim:Advance(3)
+    check("repeated peeks keep original deadline and zoom", near(sim:Zoom(), 12), fmt(sim:Zoom()))
+
+    if flavor == "retail" then
+        sim = NewSim(flavor, { dragonRacingRaceFirstPerson = true, actionCamShoulderOutOfCombat = true })
+        local f = sim.ns.Functions
+        f.IsDragonRacingRaceActive = function() return true end
+        f.IsFlyingTravelContext = function() return true end
+        f:AdjustCamera(true); sim:Advance(1)
+        check("first person means zero zoom", near(sim:Zoom(), 0), fmt(sim:Zoom()))
+        sim:Slash("peek down"); sim:Advance(1)
+        f:RequestUpdate(); sim:Advance(1)
+        check("race shoulder update respects peek", near(sim:Zoom(), sim.maxYards), fmt(sim:Zoom()))
+        sim:Slash("peek up"); sim:Advance(1)
+        sim:DB().autoMountZoom = false
+        f:AdjustCamera(true); sim:Advance(1)
+        check("disabled Mount Zoom disables race mode", near(sim:Zoom(), 15), fmt(sim:Zoom()))
+    end
+end)
+
 for _, flavor in ipairs(flavors) do
     currentFlavor = flavor
     for _, s in ipairs(scenarios) do
@@ -482,4 +578,4 @@ for _, flavor in ipairs(flavors) do
     end
 end
 print(string.format("\n%d checks passed, %d failed", passes, failures))
-os.exit(failures)
+os.exit(failures == 0 and 0 or 1)
