@@ -26,6 +26,9 @@ _G["BINDING_NAME_MAXCAMDIST_TOGGLE_SHOULDER"] = L["BINDING_TOGGLE_SHOULDER"] or 
 _G["BINDING_NAME_MAXCAMDIST_SWAP_SHOULDER"] = L["BINDING_SWAP_SHOULDER"] or "Swap shoulder side"
 _G["BINDING_NAME_MAXCAMDIST_CENTER_SHOULDER"] = L["BINDING_CENTER_SHOULDER"] or "Center shoulder camera"
 _G["BINDING_NAME_MAXCAMDIST_OPEN_CAMERA_SETTINGS"] = L["BINDING_OPEN_CAMERA_SETTINGS"] or "Open camera settings"
+_G["BINDING_NAME_MAXCAMDIST_PEEK"] = L["BINDING_PEEK"] or "Look out to max distance (hold)"
+_G["BINDING_NAME_MAXCAMDIST_TOGGLE_COMBAT_ZOOM"] = L["BINDING_TOGGLE_COMBAT_ZOOM"] or "Toggle combat zoom"
+_G["BINDING_NAME_MAXCAMDIST_TOGGLE_MOUNT_ZOOM"] = L["BINDING_TOGGLE_MOUNT_ZOOM"] or "Toggle mount zoom"
 
 local USES_MODERN_API = Compat.USES_MODERN_API and true or false
 
@@ -673,6 +676,14 @@ eventHandlers.RAID_ROSTER_UPDATE = RequestSmartUpdate
 eventHandlers.ENCOUNTER_START = ForceSmartUpdate
 eventHandlers.ENCOUNTER_END = ForceSmartUpdate
 eventHandlers.ZONE_CHANGED_NEW_AREA = ForceSmartUpdate
+-- Sub-zone changes are where indoor/outdoor usually flips. The Indoor Distance
+-- poller catches the rest; without that option these events do nothing.
+local function OnSubZoneChanged(event)
+    local db = ns.Database and ns.Database.db and ns.Database.db.profile
+    if db and db.indoorZoom then RequestSmartUpdate(event) end
+end
+eventHandlers.ZONE_CHANGED = OnSubZoneChanged
+eventHandlers.ZONE_CHANGED_INDOORS = OnSubZoneChanged
 eventHandlers.PLAYER_DIFFICULTY_CHANGED = ForceSmartUpdate
 
 if USES_MODERN_API then

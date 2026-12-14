@@ -11,4 +11,13 @@
     <Binding name="MAXCAMDIST_OPEN_CAMERA_SETTINGS">
         if SlashCmdList and SlashCmdList.MAXCAMDIST then SlashCmdList.MAXCAMDIST("shoulder config") end
     </Binding>
+    <Binding name="MAXCAMDIST_PEEK" runOnUp="true">
+        if SlashCmdList and SlashCmdList.MAXCAMDIST then SlashCmdList.MAXCAMDIST(keystate == "up" and "peek up" or "peek down") end
+    </Binding>
+    <Binding name="MAXCAMDIST_TOGGLE_COMBAT_ZOOM">
+        if SlashCmdList and SlashCmdList.MAXCAMDIST then SlashCmdList.MAXCAMDIST("autozoom") end
+    </Binding>
+    <Binding name="MAXCAMDIST_TOGGLE_MOUNT_ZOOM">
+        if SlashCmdList and SlashCmdList.MAXCAMDIST then SlashCmdList.MAXCAMDIST("automount") end
+    </Binding>
 </Bindings>

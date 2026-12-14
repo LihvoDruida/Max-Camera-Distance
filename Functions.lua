@@ -226,6 +226,12 @@ local ZOOM_STATE_NORMAL = "normal"
 local ZOOM_STATE_MANUAL = "manual"
 -- Backward-compatible name used by older internal logic for the non-combat/non-mount state.
 local ZOOM_STATE_NONE = ZOOM_STATE_NORMAL
+-- Indoor is a calm state like Normal: leaving combat or a mount into it keeps
+-- the normal return delays. Stored as fields: this chunk is at the local limit.
+Functions.ZOOM_STATE_INDOOR = "indoor"
+function Functions.IsCalmState(state)
+    return state == ZOOM_STATE_NORMAL or state == Functions.ZOOM_STATE_INDOOR
+end
 
 local currentZoomState = (CameraStateController and CameraStateController.GetState and CameraStateController:GetState()) or ZOOM_STATE_NORMAL
 
@@ -717,6 +723,8 @@ local function SanitizeRuntimeProfile(db)
     db.cameraPitchMoveSpeed = ClampNumber(db.cameraPitchMoveSpeed, 1, 360) or (ClampNumber(SafeGetCVar("cameraPitchMoveSpeed"), 1, 360) or 90)
     db.zoomTransitionTime = ClampNumber(db.zoomTransitionTime, 0, 2) or 0.5
     db.dismountDelay = ClampNumber(db.dismountDelay, 0, 10) or 0
+    db.indoorZoomFactor = ClampNumber(db.indoorZoomFactor, 1, maxYards) or 12
+    db.indoorReturnDelay = ClampNumber(db.indoorReturnDelay, 0, 10) or 1.5
     db.cameraIndirectOffset = ClampNumber(db.cameraIndirectOffset, 0, 10) or GetIndirectOffsetDefault()
     if IS_FOREVER then
         local envDefaults = defaults and defaults.FOREVER_ENVIRONMENT
@@ -2063,6 +2071,20 @@ local LAZY_SIGNALS = {
     onTaxi = function()
         return SafeBoolCall(UnitOnTaxi, "player")
     end,
+    -- Flight paths and vehicles reuse the mount distance when enabled.
+    taxiZoomActive = function(db, s)
+        if not db then return false end
+        if db.mountZoomOnTaxi and s.onTaxi then return true end
+        return (db.mountZoomInVehicle and s.inVehicle) and true or false
+    end,
+    isIndoors = function()
+        return SafeBoolCall(_G.IsIndoors)
+    end,
+    indoorZoomActive = function(db, s)
+        if not (db and db.indoorZoom) or not s.isIndoors then return false end
+        if db.indoorZoomInInstances then return true end
+        return not SafeIsInInstance()
+    end,
     isFlying = function()
         return SafeBoolCall(IsFlying, "player")
     end,
@@ -2222,10 +2244,12 @@ local function ResolveZoomTarget(db, includeDiagnostics)
         state = ZOOM_STATE_DRAGON_RACE_FIRST_PERSON
     elseif db and db.autoCombatZoom and combatActive then
         state = ZOOM_STATE_COMBAT
-    elseif db and db.autoMountZoom and signals.mountZoomActive then
+    elseif db and db.autoMountZoom and (signals.mountZoomActive or signals.taxiZoomActive) then
         state = ZOOM_STATE_MOUNT
     elseif db and not db.autoCombatZoom and not db.autoMountZoom then
         state = ZOOM_STATE_MANUAL
+    elseif db and signals.indoorZoomActive then
+        state = Functions.ZOOM_STATE_INDOOR
     end
 
     local targetYards, targetDistanceKey, targetSourceType, targetPresetId
@@ -2263,6 +2287,11 @@ local function ResolveZoomTarget(db, includeDiagnostics)
             targetYards, targetSourceType, targetPresetId = GetDistanceValue(db, targetDistanceKey)
             targetYards = targetYards or db.mountZoomFactor or db.maxZoomFactor or maxYards
         end
+    elseif state == Functions.ZOOM_STATE_INDOOR then
+        targetDistanceKey = "indoorZoomFactor"
+        targetYards = NormalizeTargetYards(db.indoorZoomFactor or 12)
+        targetSourceType = "manual"
+        targetPresetId = "manual"
     elseif db.autoCombatZoom then
         targetDistanceKey = "minZoomFactor"
         targetYards, targetSourceType, targetPresetId = GetDistanceValue(db, targetDistanceKey)
@@ -3425,7 +3454,11 @@ function Functions:ShouldApplyOptionImmediately(key)
 
     local state, combatContext = GetCurrentZoomContext(db)
 
-    if key == "minZoomFactor" then
+    if key == "indoorZoomFactor" then
+        return state == Functions.ZOOM_STATE_INDOOR
+    elseif key == "indoorReturnDelay" then
+        return false
+    elseif key == "minZoomFactor" then
         return state == ZOOM_STATE_NONE and GetDistancePresetId(db, key) == "manual"
     elseif key == "mountZoomFactor" then
         return state == ZOOM_STATE_MOUNT and GetDistancePresetId(db, key) == "manual"
@@ -3487,8 +3520,10 @@ end
 function Functions:UpdateSmartZoomState(event)
     -- AFK zoom has its own distance and entry snapshot. Queued world/combat
     -- updates must not replace that target or overwrite normal-state history.
-    if afkActive then return end
+    -- A held peek owns the camera the same way until the key is released.
+    if afkActive or Functions._peek then return end
     local db = DB()
+    Functions:RefreshIndoorWatch(db)
     if not db then return end
     if not db.autoCombatZoom and not db.autoMountZoom then return end
 
@@ -3554,7 +3589,7 @@ function Functions:UpdateSmartZoomState(event)
     -- normal target is unchanged. A routine re-evaluation (aura, roster,
     -- queued event) must not cut the delay short; only a new pull/mount, a
     -- changed target or an explicit manual update replaces it.
-    if newState == ZOOM_STATE_NONE and currentZoomState == ZOOM_STATE_NONE
+    if Functions.IsCalmState(newState) and newState == currentZoomState
         and pendingReturnInfo and event ~= "manual_update" and not afkCamera.exiting
         and pendingReturnInfo.target == targetYards
         and GetPendingReturnRemaining() > 0 then
@@ -3564,7 +3599,7 @@ function Functions:UpdateSmartZoomState(event)
 
     -- If going INTO combat or mount, always cancel pending “zoom-in”
     -- (prevents normal transition from firing after re-enter combat)
-    if newState ~= ZOOM_STATE_NONE then
+    if not Functions.IsCalmState(newState) then
         CancelTransition()
     end
 
@@ -3600,7 +3635,7 @@ function Functions:UpdateSmartZoomState(event)
         NoteCombatEnded()
     end
 
-    if newState == ZOOM_STATE_NONE and event ~= "manual_update" then
+    if Functions.IsCalmState(newState) and event ~= "manual_update" then
         local delay = 0
         local returnKind = nil
         local returnContext = nil
@@ -3614,6 +3649,11 @@ function Functions:UpdateSmartZoomState(event)
         elseif previousState == ZOOM_STATE_MOUNT then
             returnKind = "mount"
             delay = db.dismountDelay or 0
+        elseif previousState == Functions.ZOOM_STATE_INDOOR then
+            -- Hysteresis for doorways: going in is instant, coming out waits,
+            -- so walking along a threshold does not pump the camera.
+            returnKind = "indoor"
+            delay = db.indoorReturnDelay or 0
         end
 
         local myToken = stateToken
@@ -3640,13 +3680,13 @@ function Functions:UpdateSmartZoomState(event)
             if not liveDb then return end
 
             local nowState = ComputeDesiredState(liveDb)
-            if nowState ~= ZOOM_STATE_NONE then
+            if nowState ~= newState then
                 return
             end
             capYards = Functions:GetSmartZoomCapYards(liveDb, targetYards)
 
             ApplyZoomTransition(appliedTargetYards, transitionTime, capYards)
-            Functions:logMessage("info", string.format(L["SMART_ZOOM_MSG"] or "Smart Zoom: state=%s, target=%.1f yards", ZOOM_STATE_NONE, appliedTargetYards))
+            Functions:logMessage("info", string.format(L["SMART_ZOOM_MSG"] or "Smart Zoom: state=%s, target=%.1f yards", newState, appliedTargetYards))
             NotifyConfigChanged()
         end)
         pendingReturnInfo = {
@@ -3673,6 +3713,98 @@ function Functions:UpdateSmartZoomState(event)
         end
         NotifyConfigChanged()
     end
+end
+
+-- =====================================================================
+-- INDOOR WATCH
+-- =====================================================================
+-- The client fires no event when IsIndoors() flips (ZONE_CHANGED_INDOORS only
+-- covers named sub-zones), so a small poller compares it while the feature is
+-- on. It is hidden - and costs nothing - whenever Indoor Distance is off.
+Functions.INDOOR_POLL_SECONDS = 0.25
+
+function Functions:RefreshIndoorWatch(db)
+    db = db or DB()
+    local wanted = db and db.indoorZoom and (db.autoCombatZoom or db.autoMountZoom)
+        and type(_G.IsIndoors) == "function" and true or false
+    local watch = self._indoorWatch
+    if not wanted then
+        if watch then watch:Hide() end
+        return
+    end
+    if not watch then
+        if type(CreateFrame) ~= "function" then return end
+        watch = CreateFrame("Frame")
+        watch.elapsed = 0
+        watch:SetScript("OnUpdate", function(frame, elapsed)
+            frame.elapsed = frame.elapsed + (tonumber(elapsed) or 0)
+            if frame.elapsed < Functions.INDOOR_POLL_SECONDS then return end
+            frame.elapsed = 0
+            local indoors = SafeBoolCall(_G.IsIndoors)
+            if indoors ~= frame.lastIndoors then
+                frame.lastIndoors = indoors
+                Functions:RequestUpdate("combat-only")
+            end
+        end)
+        self._indoorWatch = watch
+    end
+    if not watch:IsShown() then
+        watch.lastIndoors = SafeBoolCall(_G.IsIndoors)
+        watch.elapsed = 0
+        watch:Show()
+    end
+end
+
+-- =====================================================================
+-- PEEK (hold a key to look out to the maximum distance)
+-- =====================================================================
+-- While the key is held the camera eases to the client maximum and Smart Zoom
+-- stops steering it. On release it returns to the zoom it had before, within
+-- whatever cap the current state allows, and any state change that happened
+-- meanwhile (combat started, dismounted) is applied normally.
+function Functions:IsPeekActive()
+    return self._peek ~= nil
+end
+
+function Functions:BeginPeek()
+    if self._peek or afkActive then return false end
+    local db = DB()
+    if not db then return false end
+    local maxYards = NormalizeTargetYards(nil)
+    self._peek = { zoom = GetCameraZoom and GetCameraZoom() or nil }
+    stateToken = stateToken + 1
+    CancelTransition()
+    ApplyZoomTransition(maxYards, db.zoomTransitionTime or 0.5, maxYards)
+    return true
+end
+
+function Functions:EndPeek()
+    local peek = self._peek
+    if not peek then return false end
+    self._peek = nil
+    local db = DB()
+    if not db then return true end
+
+    local capYards
+    if db.autoCombatZoom or db.autoMountZoom then
+        local _, targetYards = ComputeDesiredState(db)
+        capYards = self:GetSmartZoomCapYards(db, targetYards)
+    else
+        capYards = (GetDistanceValue(db, "maxZoomFactor")) or db.maxZoomFactor
+    end
+    capYards = NormalizeTargetYards(capYards)
+    local restoreYards = tonumber(peek.zoom) or capYards
+    stateToken = stateToken + 1
+    CancelTransition()
+    ApplyZoomTransition(math.min(restoreYards, capYards), db.zoomTransitionTime or 0.5, capYards)
+    -- A state that changed during the peek takes over from here.
+    self:RequestUpdate()
+    return true
+end
+
+function Functions:TogglePeek()
+    if self._peek then return self:EndPeek() end
+    return self:BeginPeek()
 end
 
 function Functions:ResetCombatRhythm()
@@ -3903,6 +4035,13 @@ function Functions:AdjustCamera(forceNow)
     self:InvalidateRuntimeCaches()
     SanitizeRuntimeProfile(db)
     Functions:UpdateActionCam()
+    Functions:RefreshIndoorWatch(db)
+
+    if Functions._peek then
+        -- The held peek owns zoom and cap; managed CVars still apply.
+        Functions:ApplyManagedCVars()
+        return
+    end
 
     if afkActive then
         ApplyAfkZoom(db)
@@ -4459,7 +4598,7 @@ function Functions:SlashCmdHandler(msg)
     local db = ns.Database.db.profile
 
     if command == "" or command == "help" then
-        Functions:SendMessage(L["CMD_USAGE"] or "Usage: /mcd config | autozoom | automount | shoulder [toggle|swap|center] | status | perf [reset] | gamepad [cvars] | deps | fastzoom | slowzoom | reset | debug on | debug off")
+        Functions:SendMessage(L["CMD_USAGE"] or "Usage: /mcd config | autozoom | automount | peek | shoulder [toggle|swap|center] | status | perf [reset] | gamepad [cvars] | deps | fastzoom | slowzoom | reset | debug on | debug off")
 
     elseif command == "config" then
         if ns.Config and ns.Config.Open then
@@ -4494,6 +4633,16 @@ function Functions:SlashCmdHandler(msg)
             Functions:OpenActionCamSettings()
         else
             Functions:SendMessage(L["MSG_USAGE_SHOULDER"])
+        end
+
+    elseif command == "peek" then
+        -- Bindings call "peek down" / "peek up"; a bare /mcd peek toggles.
+        if arg == "down" then
+            Functions:BeginPeek()
+        elseif arg == "up" then
+            Functions:EndPeek()
+        else
+            Functions:TogglePeek()
         end
 
     elseif command == "status" then
