@@ -576,12 +576,26 @@ end
 -- than this throttle.
 local UNIT_AURA_THROTTLE = 0.1
 local lastAuraHandledAt = 0
+local auraTrailingQueued = false
 
 eventHandlers.UNIT_AURA = function(event, unit)
     if unit ~= "player" then return end
 
     local now = (GetTime and GetTime()) or 0
-    if now > 0 and (now - lastAuraHandledAt) < UNIT_AURA_THROTTLE then return end
+    if now > 0 and (now - lastAuraHandledAt) < UNIT_AURA_THROTTLE then
+        -- Throttled, not dropped: the last change of a burst (leaving travel
+        -- form right after entering it) must still be seen. One trailing pass
+        -- runs when the window closes.
+        if not auraTrailingQueued and C_Timer and C_Timer.After then
+            auraTrailingQueued = true
+            C_Timer.After(UNIT_AURA_THROTTLE - (now - lastAuraHandledAt), function()
+                auraTrailingQueued = false
+                lastAuraHandledAt = 0
+                eventHandlers.UNIT_AURA(event, "player")
+            end)
+        end
+        return
+    end
     lastAuraHandledAt = now
 
     -- Deliberately NOT InvalidateMountCache(). Which mount journal entry is

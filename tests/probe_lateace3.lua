@@ -32,7 +32,9 @@ _G.UnitClass = function() return "Monk", "MONK", 10 end
 _G.UnitRace = function() return "Pandaren", "Pandaren", 24 end
 _G.UnitFactionGroup = function() return "Horde", "Horde" end
 _G.GetLocale = function() return "enUS" end
-_G.GetTime = function() return 0 end
+-- Files capture GetTime at load; phase 7 advances this clock.
+local probeClock = 0
+_G.GetTime = function() return probeClock end
 local cvars = {
     test_cameraOverShoulder = "0",
     test_cameraDynamicPitch = "0",
@@ -257,6 +259,26 @@ _G.GetNumQuestWatches, _G.GetQuestIndexForWatch, _G.RemoveQuestWatch, _G.QuestWa
 check("phase 6: missing quest watch API is reported", ns.Functions:HasQuestWatchAPI() == false)
 _G.C_QuestLog = savedQuestLog
 ns.Functions.SendMessage = originalSend
+
+-- ---------------------------- phase 7: UNIT_AURA throttle keeps the last change
+-- A burst of aura events is throttled, but the final one must still trigger a
+-- pass; otherwise leaving travel form right after entering it was missed.
+local auraQueued, auraRequests = nil, 0
+probeClock = 200
+local originalAfter = _G.C_Timer.After
+_G.C_Timer.After = function(_, fn) auraQueued = fn end
+local originalRequest = ns.Functions.RequestUpdate
+ns.Functions.RequestUpdate = function() auraRequests = auraRequests + 1 end
+ns.Database.db.profile.autoMountZoom = true
+stub.Fire("UNIT_AURA", "player")
+probeClock = 200.05
+stub.Fire("UNIT_AURA", "player")
+check("phase 7: second aura event inside the window is deferred, not run", auraRequests == 1, tostring(auraRequests))
+check("phase 7: a trailing pass is scheduled", type(auraQueued) == "function")
+probeClock = 200.1
+if auraQueued then auraQueued() end
+check("phase 7: the trailing pass handles the last change", auraRequests == 2, tostring(auraRequests))
+_G.C_Timer.After, ns.Functions.RequestUpdate = originalAfter, originalRequest
 
 print(failures == 0 and "PROBE PASSED" or ("PROBE FAILED (" .. failures .. ")"))
 os.exit(failures == 0 and 0 or 1)

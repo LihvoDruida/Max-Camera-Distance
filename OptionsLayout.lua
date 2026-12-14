@@ -124,7 +124,9 @@ function Layout:Apply(options)
     root.extraFeatures = nil
 
     -- 4) A full reset belongs with the profiles, not next to Reload UI.
-    move(root.reloadGroup.args, root.profiles.args, { "resetBtn" }, 7)
+    -- The profile manager brings its own reset; keep one button, not two.
+    root.profiles.args.reset = nil
+    move(root.reloadGroup.args, root.profiles.args, { "resetBtn" }, 6)
 
     root.debugSettings.order, root.profiles.order = 11, 12
 
@@ -142,4 +144,43 @@ function Layout:Apply(options)
         end
     end
     root.reloadGroup.args.languageOverride.sorting = ns.Locale.order
+
+    -- Navigation categories, in page order.
+    for _, entry in ipairs({
+        { "UI_CAT_CAMERA", { "generalSettings", "zoomSettings", "actionCamSettings", "gamePadSettings" } },
+        { "UI_CAT_AUTOMATION", { "smartSettings", "activitySettings", "pvpActivitySettings", "mountSettings", "afkSettings" } },
+        { "UI_CAT_WORLD", { "advancedSettings", "foreverGraphics" } },
+        { "UI_CAT_SYSTEM", { "debugSettings", "profiles" } },
+    }) do
+        for _, key in ipairs(entry[2]) do
+            if root[key] then root[key].mcdCategory = L:Get(entry[1]) end
+        end
+    end
+
+    -- A page's on/off switch drives the navigation status dot. Pages whose
+    -- every control depends on that switch also show a notice while it is off.
+    -- The original option stays the only source of truth.
+    local function masterOf(pageKey, optionKey)
+        local option = root[pageKey] and root[pageKey].args and root[pageKey].args[optionKey]
+        if not option or option.type ~= "toggle" or type(option.get) ~= "function" then return nil end
+        local info = { pageKey, optionKey }
+        return function()
+            local ok, value = pcall(option.get, info)
+            if not ok then return nil end
+            return value and true or false
+        end
+    end
+    for _, entry in ipairs({
+        { "zoomSettings", "zoomSettings", "reactiveZoom", false },
+        { "smartSettings", "smartSettings", "autoCombatZoom", false },
+        { "activitySettings", "smartSettings", "autoCombatZoom", true },
+        { "pvpActivitySettings", "smartSettings", "autoCombatZoom", true },
+        { "mountSettings", "mountSettings", "autoMountZoom", true },
+        { "afkSettings", "afkSettings", "enableAFK", true },
+    }) do
+        local target, master = root[entry[1]], masterOf(entry[2], entry[3])
+        if target and master then
+            target.mcdMaster, target.mcdMasterNotice = master, entry[4]
+        end
+    end
 end

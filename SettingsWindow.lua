@@ -11,7 +11,12 @@ local TEXT = { 0.88, 0.83, 0.72 }
 local BG = "Interface\\Tooltips\\UI-Tooltip-Background"
 local EDGE = "Interface\\Tooltips\\UI-Tooltip-Border"
 local L = setmetatable({}, { __index = function(_, key) return ns.Locale:Get(key) end })
-local CONTROL_NAMES = { "check", "slider", "number", "control", "input" }
+local CONTROL_NAMES = { "check", "slider", "number", "control", "input", "labelHit", "open" }
+local BANDS = {
+    header = { 0.43, 0.34, 0.20, 0.22 },
+    notice = { 0.55, 0.33, 0.10, 0.30 },
+}
+local SECTION_GAP = 12
 -- Keep the landing page deliberately short; every entry reuses the original
 -- option get/set/availability handlers and profile storage.
 local OVERVIEW_SECTIONS = {
@@ -137,10 +142,20 @@ function UI:GetPages()
     for _, item in ipairs(ordered(root.args)) do
         local o = item.option
         if o.type == "group" and not o.inline and not self:Evaluate(o, "hidden", { item.key }, false) then
-            pages[#pages + 1] = { key = item.key, name = self:Evaluate(o, "name", { item.key }, ""), option = o }
+            pages[#pages + 1] = { key = item.key, name = self:Evaluate(o, "name", { item.key }, ""), option = o,
+                category = o.mcdCategory }
         end
     end
     return pages
+end
+
+-- nil when the page has no on/off switch, otherwise whether it is on.
+function UI:PageEnabled(page)
+    local option = page and page.option
+    if not option or type(option.mcdMaster) ~= "function" then return nil end
+    local ok, value = pcall(option.mcdMaster)
+    if not ok or value == nil or Compat.IsSecret(value) then return nil end
+    return value and true or false
 end
 
 function UI:CollectRows(pageKey, query)
@@ -148,7 +163,7 @@ function UI:CollectRows(pageKey, query)
     query = fold(query)
     local searching = query ~= ""
     if pageKey == "overview" and not searching then
-        rows[#rows + 1] = { option = { type = "description" }, name = L.UI_OVERVIEW_DESC, info = {} }
+        rows[#rows + 1] = { option = { type = "description" }, name = L.UI_OVERVIEW_DESC .. " " .. L.UI_WHEEL_HINT, info = {} }
         if ns.Config and ns.Config.BuildCameraSummaryText then
             local function summary() return ns.Config:BuildCameraSummaryText() end
             rows[#rows + 1] = { option = { type = "description" }, name = summary(), info = {}, dynamicName = summary }
@@ -173,7 +188,7 @@ function UI:CollectRows(pageKey, query)
                     end
                 end
                 if #sectionRows > 0 then
-                    rows[#rows + 1] = { option = { type = "header" },
+                    rows[#rows + 1] = { option = { type = "header", mcdPage = section[1] ~= "reloadGroup" and section[1] or nil },
                         info = { section[1] }, name = (section[1] == "reloadGroup") and L.UI_QUICK_ACTIONS
                             or self:Evaluate(group, "name", { section[1] }, "") }
                     for _, row in ipairs(sectionRows) do rows[#rows + 1] = row end
@@ -228,6 +243,10 @@ function UI:CollectRows(pageKey, query)
     else
         local group = root.args[pageKey]
         if group and not self:Evaluate(group, "hidden", { pageKey }, false) then
+            if group.mcdMasterNotice and self:PageEnabled({ option = group }) == false then
+                rows[#rows + 1] = { option = { type = "description", mcdNotice = true }, info = { pageKey },
+                    name = "|cffe0a050" .. L.UI_FEATURE_OFF .. "|r", desc = "" }
+            end
             walk(group, { pageKey }, self:Evaluate(group, "disabled", { pageKey }, false), group.name)
         end
     end
@@ -247,11 +266,12 @@ end
 -- Periodic live text (status, diagnostics) only rewrites labels. A full
 -- Rebuild re-sorts pages and re-measures every row; it is requested only when
 -- a changed text no longer fits its measured row height.
-function UI:RowHeightFor(kind, text)
+function UI:RowHeightFor(kind, text, gap)
     self.measure:SetWidth((kind == "toggle" or kind == "multiselect") and 451 or 485)
     self.measure:SetText(text)
     local textHeight = self.measure:GetStringHeight()
     if kind == "description" then return max(38, textHeight + 23) end
+    if kind == "header" then return max(36, textHeight + 22) + (gap or 0) end
     if kind == "range" then return max(88, textHeight + 61) end
     if kind == "select" or kind == "input" then return max(80, textHeight + 54) end
     return max(46, textHeight + 23)
@@ -265,7 +285,7 @@ function UI:RefreshDynamicRows()
             local ok, text = pcall(row.dynamicName)
             text = ok and tostring(text or "") or row.name
             if text ~= row.name then
-                if self:RowHeightFor(row.option.type, text) ~= row.height then
+                if self:RowHeightFor(row.option.type, text, row.gap) ~= row.height then
                     needsRebuild = true
                 else
                     row.name = text
@@ -345,13 +365,17 @@ function UI:Confirm(text, callback)
         overlay.text:SetPoint("TOPLEFT", 24, -23); overlay.text:SetWidth(382)
         local yes = button(panel, L.UI_CONFIRM, 180)
         yes:SetPoint("BOTTOMLEFT", 23, 22)
-        yes:SetScript("OnClick", function() local fn = overlay.callback; overlay:Hide(); if fn then fn() end end)
+        yes:SetScript("OnClick", function() local fn = overlay.callback; overlay.callback = nil; overlay:Hide(); if fn then fn() end end)
         local no = button(panel, L.UI_CANCEL, 180)
         no:SetPoint("BOTTOMRIGHT", -23, 22)
         no:SetScript("OnClick", function() overlay.callback = nil; overlay:Hide() end)
         self.confirm = overlay
     end
-    self.confirm.text:SetText(clean(text) .. "?\n\n" .. L.UI_CONFIRM_DESC)
+    text = clean(text)
+    -- Labels such as "Reset This Page" need a question mark; ones that already
+    -- end in punctuation must not get a second one.
+    if not text:match("[%?%!%.]%s*$") and not text:find("\n", 1, true) then text = text .. "?" end
+    self.confirm.text:SetText(text .. "\n\n" .. L.UI_CONFIRM_DESC)
     self.confirm.callback = callback
     self.confirm:Show()
 end
@@ -436,6 +460,10 @@ function UI:CreateRow(kind)
     f.kind = kind
     f:EnableMouse(false)
     f.title = label(f, "", 13)
+    -- Section bands and notices.
+    f.band = f:CreateTexture(nil, "BACKGROUND")
+    f.band:SetPoint("TOPLEFT", 4, 0); f.band:SetPoint("BOTTOMRIGHT", -4, 0)
+    f.band:Hide()
     if kind ~= "header" and kind ~= "description" then
         f.surface = f:CreateTexture(nil, "BACKGROUND")
         f.surface:SetAllPoints()
@@ -468,6 +496,13 @@ function UI:CreateRow(kind)
         check:SetScript("OnClick", apply)
         check:SetScript("OnEnter", focus)
         check:SetScript("OnLeave", unfocus)
+        -- The label is part of the click target, not only the small box.
+        local hit = CreateFrame("Button", nil, f)
+        hit:SetPoint("TOPLEFT", 40, 0); hit:SetPoint("BOTTOMRIGHT", 0, 0)
+        hit:SetScript("OnClick", function() if f.row and not f.row.disabled then apply() end end)
+        hit:SetScript("OnEnter", focus)
+        hit:SetScript("OnLeave", unfocus)
+        f.labelHit = hit
     elseif kind == "range" then
         local slider = frame("Slider", nil, f)
         slider:SetOrientation("HORIZONTAL"); slider:SetSize(376, 18)
@@ -481,7 +516,6 @@ function UI:CreateRow(kind)
         number:SetScript("OnEditFocusGained", function() UI.interacting = true; UI:ShowDetails(f.row) end)
         number:SetScript("OnEnter", focus)
         number:SetScript("OnLeave", unfocus)
-        number:SetScript("OnEditFocusLost", function() UI.interacting = false; UI:RequestRefresh() end)
         f.slider, f.number = slider, number
         local function normal(value)
             local o = f.row.option
@@ -506,6 +540,13 @@ function UI:CreateRow(kind)
         end)
         slider:EnableMouseWheel(true)
         slider:SetScript("OnMouseWheel", function(_, delta)
+            -- Plain wheel keeps scrolling the page, so moving through the list
+            -- never changes a value by accident. Shift + wheel adjusts it.
+            if not (type(IsShiftKeyDown) == "function" and IsShiftKeyDown()) then
+                local handler = UI.scroll:GetScript("OnMouseWheel")
+                if handler then handler(UI.scroll, delta) end
+                return
+            end
             local step = f.row.option.step or 1
             -- Read the committed value: immediate successive wheel ticks must
             -- accumulate even before the next deferred window refresh.
@@ -517,15 +558,39 @@ function UI:CreateRow(kind)
         end)
         slider:SetScript("OnEnter", focus)
         slider:SetScript("OnLeave", unfocus)
-        number:SetScript("OnEnterPressed", function(self)
-            local value = tonumber((self:GetText() or ""):gsub(",", "."))
-            self:ClearFocus()
+        -- A typed number used to be dropped silently when focus moved away
+        -- (click elsewhere, Tab). Enter and leaving the field both save it;
+        -- Esc restores the stored value.
+        local function commitTyped(self)
+            if f.canceling or not f.row then return end
+            local text = self:GetText() or ""
+            local current = tonumber(UI:Evaluate(f.row.option, "get", f.row.info, nil))
+            local value = tonumber((text:gsub(",", ".")))
+            if value and current and value == current then return end
             if value and value == value and value ~= math.huge and value ~= -math.huge then
                 commit(value)
-            else
+            elseif text ~= "" then
                 UI:ShowDetails({ name = f.row.name, desc = L.UI_INVALID })
             end
-            UI:RequestRefresh()
+        end
+        number:SetScript("OnEnterPressed", function(self)
+            commitTyped(self)
+            f.committed = true
+            self:ClearFocus()
+            f.committed = nil
+        end)
+        number:SetScript("OnEditFocusLost", function(self)
+            if not f.committed then commitTyped(self) end
+            UI.interacting = false; UI:RequestRefresh()
+        end)
+        number:SetScript("OnEscapePressed", function(self)
+            f.canceling = true
+            if f.row then
+                local current = tonumber(UI:Evaluate(f.row.option, "get", f.row.info, nil))
+                if current then self:SetText(string.format("%g", current)) end
+            end
+            self:ClearFocus()
+            f.canceling = nil
         end)
     elseif kind == "select" then
         f.control = button(f, "", 483, 29); f.control:SetPoint("BOTTOMLEFT", 12, 6)
@@ -556,9 +621,18 @@ function UI:CreateRow(kind)
         f.title:Hide()
     elseif kind == "header" then
         f.title:SetTextColor(unpack(GOLD))
-        local line = f:CreateTexture(nil, "BACKGROUND")
-        line:SetHeight(1); line:SetPoint("BOTTOMLEFT", 12, 3); line:SetPoint("BOTTOMRIGHT", -12, 3)
-        solid(line, 0.46, 0.34, 0.17, 0.65)
+        f.title:ClearAllPoints(); f.title:SetPoint("BOTTOMLEFT", 14, 10); f.title:SetWidth(479)
+        local line = f:CreateTexture(nil, "BORDER")
+        line:SetHeight(1); line:SetPoint("BOTTOMLEFT", 4, 0); line:SetPoint("BOTTOMRIGHT", -4, 0)
+        solid(line, 0.46, 0.34, 0.17, 0.85)
+        f.mark = f:CreateTexture(nil, "BORDER")
+        f.mark:SetWidth(3); f.mark:SetPoint("BOTTOMLEFT", 4, 1)
+        solid(f.mark, unpack(GOLD))
+        -- Overview sections link to their full page.
+        f.open = button(f, L.UI_OPEN, 96, 24)
+        f.open:SetPoint("BOTTOMRIGHT", -10, 6)
+        f.open:SetScript("OnClick", function() if f.row and f.row.option.mcdPage then UI:SelectPage(f.row.option.mcdPage) end end)
+        f.open:Hide()
     end
     return f
 end
@@ -566,6 +640,20 @@ end
 function UI:BindRow(f, row)
     f.row, f.syncing, f.pendingValue = row, true, nil
     f.title:SetText(row.name)
+    local band = BANDS[row.band or ""]
+    if band then
+        solid(f.band, unpack(band))
+        f.band:SetPoint("TOPLEFT", 4, -(row.gap or 0))
+        f.band:Show()
+    else
+        f.band:Hide()
+    end
+    if f.mark then f.mark:SetPoint("TOPLEFT", 4, -((row.gap or 0) + 8)) end
+    if f.open then
+        shown(f.open, row.option.mcdPage ~= nil)
+        f.open.text:SetText(L.UI_OPEN)
+        f.title:SetWidth(row.option.mcdPage and 380 or 479)
+    end
     f:SetAlpha(row.disabled and 0.55 or 1)
     if f.surface then solid(f.surface, 0.11, 0.095, 0.072, 0.50) end
     f:EnableMouse(false)
@@ -634,7 +722,7 @@ function UI:RenderVisible()
             used[f] = true
             f:Show()
             for _, key in ipairs(CONTROL_NAMES) do
-                self:ClipControl(f[key], self.scroll, not row.disabled)
+                self:ClipControl(f[key], self.scroll, key == "open" or not row.disabled)
             end
         end
     end
@@ -650,12 +738,38 @@ function UI:Rebuild(resetScroll)
     local selectedVisible = false
     for _, page in ipairs(self.pages) do if page.key == self.pageKey then selectedVisible = true end end
     if not selectedVisible then self.pageKey = "overview" end
+    local navY, category, captionIndex = 0, nil, 0
+    self.navCaptions = self.navCaptions or {}
     for i, page in ipairs(self.pages) do
         local item = page
+        -- Non-clickable category captions group related pages.
+        if page.category and page.category ~= category then
+            category = page.category
+            captionIndex = captionIndex + 1
+            local caption = self.navCaptions[captionIndex]
+            if not caption then
+                caption = label(self.navChild, "", 11, { 0.62, 0.53, 0.38 })
+                caption:SetWidth(181)
+                self.navCaptions[captionIndex] = caption
+            end
+            navY = navY + (captionIndex == 1 and 2 or 8)
+            caption:ClearAllPoints(); caption:SetPoint("TOPLEFT", 6, -navY)
+            caption:SetText(category); caption:Show()
+            navY = navY + max(13, caption:GetStringHeight()) + 3
+        end
         local b = self.navButtons[i]
-        if not b then b = button(self.navChild, "", 191, 36); self.navButtons[i] = b end
-        b:ClearAllPoints(); b:SetPoint("TOPLEFT", 0, -(i - 1) * 40)
+        if not b then
+            b = button(self.navChild, "", 191, 32); self.navButtons[i] = b
+            b.dot = b:CreateTexture(nil, "OVERLAY")
+            b.dot:SetSize(8, 8); b.dot:SetPoint("RIGHT", -10, 0)
+            b.text:ClearAllPoints(); b.text:SetPoint("LEFT", 12, 0); b.text:SetPoint("RIGHT", -24, 0)
+        end
         b.text:SetText(page.name); b.text:SetJustifyH("LEFT")
+        -- Long translated names wrap instead of overflowing the button.
+        self.navMeasure:SetText(page.name)
+        local height = max(30, self.navMeasure:GetStringHeight() + 12)
+        b:ClearAllPoints(); b:SetPoint("TOPLEFT", 0, -navY); b:SetHeight(height)
+        navY = navY + height + 3
         if not b.selectedMarker then
             b.selectedMarker = b:CreateTexture(nil, "ARTWORK")
             b.selectedMarker:SetPoint("TOPLEFT", 3, -4)
@@ -666,19 +780,31 @@ function UI:Rebuild(resetScroll)
         shown(b.selectedMarker, self.pageKey == page.key)
         b.text:SetTextColor(unpack(self.pageKey == page.key and GOLD or TEXT))
         b:SetBackdropColor(self.pageKey == page.key and 0.23 or 0.08, 0.14, 0.08, 0.8)
+        -- Green: the page's feature is on. Grey: switched off. None: no switch.
+        local state = self:PageEnabled(page)
+        if state == nil then
+            b.dot:Hide()
+        else
+            if state then solid(b.dot, 0.40, 0.82, 0.45, 1) else solid(b.dot, 0.42, 0.40, 0.37, 1) end
+            b.dot:Show()
+        end
         b:SetScript("OnClick", function() self:SelectPage(item.key) end); b:Show()
         self:ClipControl(b, self.nav, true)
     end
+    for i = captionIndex + 1, #self.navCaptions do self.navCaptions[i]:Hide() end
     for i = #self.pages + 1, #self.navButtons do self.navButtons[i]:Hide() end
-    self.navChild:SetHeight(max(1, #self.pages * 40))
+    self.navChild:SetHeight(max(1, navY))
     for _, b in ipairs(self.navButtons) do
         if b:IsShown() then self:ClipControl(b, self.nav, true) end
     end
     local query = self.search:GetText()
     self.rows = self:CollectRows(self.pageKey, query)
     local y = 0
-    for _, row in ipairs(self.rows) do
-        local height = self:RowHeightFor(row.option.type, row.name)
+    for index, row in ipairs(self.rows) do
+        local kind = row.option.type
+        row.gap = (kind == "header" and index > 1) and SECTION_GAP or nil
+        row.band = (kind == "header" and "header") or (row.option.mcdNotice and "notice") or nil
+        local height = self:RowHeightFor(kind, row.name, row.gap)
         row.y, row.height = y, height
         y = y + height
     end
@@ -852,6 +978,7 @@ function UI:Create()
     self.scroll:SetPoint("TOPLEFT", 10, -52); self.scroll:SetSize(507, 467)
     self.content = CreateFrame("Frame", nil, self.scroll); self.content:SetSize(507, 1); self.scroll:SetScrollChild(self.content)
     self.measure = label(w, "", 13); self.measure:SetWidth(485); self.measure:Hide()
+    self.navMeasure = label(w, "", 13); self.navMeasure:SetWidth(155); self.navMeasure:Hide()
     self.scroll:EnableMouseWheel(true)
     self.scroll:SetScript("OnMouseWheel", function(f, d)
         self:CloseChoices(); f:SetVerticalScroll(max(0, min(f:GetVerticalScrollRange(), f:GetVerticalScroll() - d * 64)))
