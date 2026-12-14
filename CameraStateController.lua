@@ -16,6 +16,7 @@ Controller.STATES = Controller.STATES or {
     MOUNT = "mount",
     INDOOR = "indoor",
     HOUSE = "house",
+    CITY = "city",
     INTERACTION = "interaction",
     NORMAL = "normal",
     MANUAL = "manual",
@@ -29,6 +30,7 @@ Controller.priority = Controller.priority or {
     mount = 70,
     house = 25,
     indoor = 20,
+    city = 15,
     normal = 10,
     manual = 0,
 }

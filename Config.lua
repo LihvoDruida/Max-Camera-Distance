@@ -472,6 +472,7 @@ local function StateText(value)
     if value == "indoor" then return L["STATUS_STATE_INDOOR"] or "Indoors" end
     if value == "interaction" then return L["STATUS_STATE_INTERACTION"] or "NPC Interaction" end
     if value == "house" then return L["STATUS_STATE_HOUSE"] or "House" end
+    if value == "city" then return L["STATUS_STATE_CITY"] or "City / Inn" end
     if value == "normal" then return L["STATUS_STATE_NORMAL"] or "Normal" end
     if value == "manual" then return L["STATUS_STATE_MANUAL"] or "Manual" end
     return L["STATUS_STATE_NONE"] or "None"
@@ -1658,6 +1659,31 @@ function Config:SetupOptions()
                         set = function(_, val) SetOption("indoorReturnDelay", val) end,
                         order = 66.4,
                         disabled = function() return not GetOption("indoorZoom") end,
+                    },
+                    cityHeader = {
+                        type = "header", name = L["CITY_HEADER"] or "Cities and Inns", order = 66.45,
+                    },
+                    cityZoom = {
+                        type = "toggle",
+                        name = L["CITY_ZOOM"] or "Use a Separate Distance in Cities and Inns",
+                        desc = L["CITY_ZOOM_DESC"] or "Outside combat, use its own camera distance while resting (capital cities and inns). Indoor Distance and the house distance win where they apply. Needs Combat Zoom or Mount Zoom to be on.",
+                        get = function() return GetOption("cityZoom") end,
+                        set = function(_, val) SetOption("cityZoom", val) end,
+                        order = 66.46,
+                        disabled = function() return not (GetOption("autoCombatZoom") or GetOption("autoMountZoom")) end,
+                        width = "full",
+                    },
+                    cityZoomFactor = {
+                        type = "range",
+                        name = (L["CITY_ZOOM_FACTOR"] or "City Distance") .. " (" .. L["UI_YARDS"] .. ")",
+                        desc = L["CITY_ZOOM_FACTOR_DESC"] or "Camera distance in cities and inns outside combat.",
+                        min = 1.0,
+                        max = maxDistance,
+                        step = 1.0,
+                        get = function() return GetOption("cityZoomFactor") end,
+                        set = function(_, val) SetOption("cityZoomFactor", val) end,
+                        order = 66.47,
+                        disabled = function() return not GetOption("cityZoom") end,
                     },
                     houseHeader = {
                         type = "header", name = L["HOUSE_HEADER"] or "Player Housing", order = 66.5,
