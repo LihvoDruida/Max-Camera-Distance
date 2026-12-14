@@ -6,3 +6,4 @@ luac.out
 *.out
 /.release/
 __pycache__/
+.api-cache/

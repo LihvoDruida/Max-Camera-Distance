@@ -31,7 +31,6 @@ local HasCVar = Compat.HasCVar or function() return false end
 local SupportsFSRSharpen = Compat.SupportsFSRSharpen or function() return false end
 local SupportsSoftTargetIcons = Compat.SupportsSoftTargetIcons or function() return false end
 local SupportsActionCam = Compat.SupportsActionCam or function() return false end
-local SupportsScenarioZone = Compat.SupportsScenarioZone or function() return IS_RETAIL end
 local versionNumber = (Compat.GetAddonVersion and Compat.GetAddonVersion()) or "Dev"
 local clientTag = Compat.CLIENT_TAG or (IS_RETAIL and "Retail" or "Classic")
 
@@ -147,10 +146,6 @@ end
 -- duplicated: two controls for one CVar is a trap, not a convenience.
 local function GamePadCanManage(cvarName)
     return (ns.GamePad and ns.GamePad.CanManage and ns.GamePad:CanManage(cvarName)) and true or false
-end
-
-local function GamePadOwnedByGame(cvarName)
-    return (ns.GamePad and ns.GamePad.IsExposedInGameUI and ns.GamePad:IsExposedInGameUI(cvarName)) and true or false
 end
 
 local function GamePadCanManageSpeed()
@@ -752,18 +747,6 @@ local function BuildLiveStatusText()
     }, "\n")
 end
 
-
-local PRESET_DISTANCE_KEYS = {
-    maxZoomFactor = true,
-    minZoomFactor = true,
-    mountZoomFactor = true,
-}
-
-if Contexts and Contexts.DEFINITIONS then
-    for _, def in pairs(Contexts.DEFINITIONS) do
-        PRESET_DISTANCE_KEYS[def.distanceKey] = true
-    end
-end
 
 local function GetPresetChoices(distanceKey)
     if ns.Functions and ns.Functions.GetPresetChoices then

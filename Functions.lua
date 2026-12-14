@@ -101,7 +101,6 @@ local MoveViewRightStop     = MoveViewRightStop
 local MoveViewLeftStart     = MoveViewLeftStart
 local MoveViewLeftStop      = MoveViewLeftStop
 local GetCameraZoom         = GetCameraZoom
-local UnitExists            = UnitExists
 local UnitIsUnit            = UnitIsUnit
 local IsEncounterInProgress = IsEncounterInProgress
 local GetTime = GetTime
@@ -214,12 +213,6 @@ local function HasPlayerAura(spellID)
         Functions._auraCache.expiresAt = now + (GetTime and 0.05 or 0)
     end
     return Functions._auraCache.spells[spellID] == true
-end
-
--- Kept for backwards compatibility with any external caller; it now answers the
--- same question as HasPlayerAura instead of handing out a possibly-secret table.
-local function SafePlayerAuraBySpellID(spellID)
-    return HasPlayerAura(spellID) or nil
 end
 
 -- =====================================================================
@@ -1285,21 +1278,12 @@ function Functions:IsTravelFormOnlyActive()
         end
     end
 
+    -- HasPlayerAura already falls back to the indexed scan (and UnitBuff) on
+    -- clients without GetPlayerAuraBySpellID.
     if (C_UnitAuras and (C_UnitAuras.GetPlayerAuraBySpellID or C_UnitAuras.GetAuraDataByIndex)) or type(_G.UnitBuff) == "function" then
         for spellID in pairs(TRAVEL_BUFF_IDS) do
             if HasPlayerAura(spellID) then
                 return true
-            end
-        end
-    else
-        local UnitBuff = _G.UnitBuff
-        if UnitBuff then
-            for i = 1, 40 do
-                local okBuff, _, _, _, _, _, _, _, _, _, spellID = pcall(UnitBuff, "player", i)
-                if not okBuff or not spellID then break end
-                if TRAVEL_BUFF_IDS[spellID] then
-                    return true
-                end
             end
         end
     end
@@ -2814,7 +2798,6 @@ if UISpecialFrames and safeExitFrame.GetName then
     tinsert(UISpecialFrames, safeExitFrame:GetName())
 end
 
-local shoulderRefreshToken = 0
 local raceFirstPersonApplied = false
 
 local function ApplyRaceFirstPersonZoom()
