@@ -1604,7 +1604,11 @@ end
 local function ApplyZoomTransition(targetYards, transitionTime, capYards)
     -- A restored zoom may sit inside the configured range (or at first person).
     -- Keep the allowed wheel range separate from the animation's destination.
-    targetYards = targetYards == 0 and 0 or NormalizeTargetYards(targetYards)
+    -- First person is reported as 0 or a float residue just above it (3e-15);
+    -- clamping that up to the 1-yard minimum turned a restored first-person
+    -- view into a 1-yard third-person one.
+    local requested = tonumber(targetYards) or 0
+    targetYards = requested < 1 and math.max(0, requested) or NormalizeTargetYards(requested)
     capYards = NormalizeTargetYards(capYards or targetYards)
     targetYards = math.min(targetYards, capYards)
     Functions:PerfCount("cameraAnimations")
