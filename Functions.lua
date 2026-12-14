@@ -587,20 +587,22 @@ end
 -- as the second value. Blindly taking the 4th return gave a boolean on those
 -- clients, so druid travel forms were never detected. Pick the first numeric
 -- return that actually looks like a spell ID instead.
+-- The FIRST return is always the icon, never a spell ID. Modern icons are
+-- numeric file IDs, so scanning it too turned a form without a spell ID into
+-- a bogus "spell" (the icon's file ID) for the travel-form tables.
 local function GetShapeshiftFormSpellID(formIndex)
     if type(GetShapeshiftFormInfo) ~= "function" then return nil end
 
-    local ok, a, b, c, d = pcall(GetShapeshiftFormInfo, formIndex)
+    local ok, _, b, c, d = pcall(GetShapeshiftFormInfo, formIndex)
     if not ok then return nil end
 
-    -- Avoid allocating a temporary { d, c, b, a } table on every form check;
+    -- Avoid allocating a temporary { d, c, b } table on every form check;
     -- this path is hit by shapeshift/aura-driven camera updates.
-    for i = 1, 4 do
+    for i = 1, 3 do
         local value
         if i == 1 then value = d
         elseif i == 2 then value = c
-        elseif i == 3 then value = b
-        else value = a end
+        else value = b end
 
         local plainValue = value
         if Compat.Plain then plainValue = Compat.Plain(value) end
@@ -2527,7 +2529,15 @@ end
 local function ShowUiAfterAfk()
     if afkUIHidden then
         SafeFunctionCall(UIParent and UIParent.Show, UIParent)
-        afkUIHidden = false
+        -- A blocked Show (combat lockdown: UIParent has protected children)
+        -- raises no Lua error, it just does nothing. Clearing the flag anyway
+        -- left the whole interface hidden with nothing left to bring it back.
+        -- Keep the flag while UIParent is still hidden: RefreshAfkMode retries
+        -- the exit on the next relevant event (PLAYER_REGEN_ENABLED).
+        local isShown = UIParent and UIParent.IsShown
+        if type(isShown) ~= "function" or SafeBoolCall(isShown, UIParent) then
+            afkUIHidden = false
+        end
     end
     safeExitFrame:Hide()
 end
@@ -2682,7 +2692,10 @@ ExitAfkMode = function(reason, suppressUntilClear, restoreCamera)
         afkSuppressUntilClear = true
     end
 
-    local hadActiveAfk = afkActive or afkUIHidden
+    -- Only a running AFK mode owns the camera. A UI that is merely still
+    -- hidden (its Show was blocked during combat) is retried by ShowUiAfterAfk
+    -- below and must not replay the camera restore on every retry.
+    local hadActiveAfk = afkActive
 
     StopAfkRotation()
     ShowUiAfterAfk()

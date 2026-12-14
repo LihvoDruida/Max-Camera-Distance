@@ -1,5 +1,11 @@
 # Unreleased
 
+- AFK mode: if the game refuses to show the interface again when AFK ends
+  (combat lockdown), the addon no longer forgets it; the interface is restored
+  as soon as combat ends instead of staying hidden.
+- Druid/shaman travel-form detection no longer reads a form's icon as its spell
+  ID when the client reports no spell ID for that form.
+
 - Auto-zoom fixes:
   - Brushing a doorway (out and back in during the indoor return delay) no
     longer saves the indoor distance as the normal zoom, which kept the camera

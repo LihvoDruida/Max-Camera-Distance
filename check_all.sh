@@ -122,6 +122,7 @@ stage "Probe: Skyriding mount zoom" lua51_probe tests/probe_skyriding.lua
 stage "Probe: taxi, indoor and peek zoom" lua51_probe tests/probe_situations.lua
 stage "Probe: auto-zoom history, world refreshes and peeks" lua51_probe tests/probe_autozoom_audit.lua
 stage "Probe: comfort mode" lua51_probe tests/probe_comfort.lua
+stage "Probe: blocked AFK UI restore and form spell IDs" lua51_probe tests/probe_audit_2026_12_14b.lua
 stage "Probe: profile per specialization" lua51_probe tests/probe_spec_profiles.lua
 stage "Probe: graphics CVars stay with the game" lua51_probe tests/probe_graphics_cvars.lua
 stage "Probe: combat transitions" lua51_probe tests/probe_combat_transitions.lua
