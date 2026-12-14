@@ -394,7 +394,7 @@ L["MINIMAP_TOOLTIP_OPEN_SETTINGS"] = 'Click to open settings'
 L["SETTINGS_APPLIED_FULL"] = "|cff00ff00Applied|r — distance: %.1f |cff888888(transition %.2fs)|r"
 
 -- Runtime diagnostics and slash commands
-L["CMD_USAGE"] = 'Usage: /mcd config | autozoom | automount | peek | comfort | status | perf [reset] | deps | fastzoom | slowzoom | reset | debug on | debug off'
+L["CMD_USAGE"] = 'Usage: /mcd config | autozoom | automount | peek | preset [next|prev] | comfort | status | perf [reset] | deps | fastzoom | slowzoom | reset | debug on | debug off'
 L["STATUS_STATE_AFK"] = 'AFK'
 L["STATUS_STATE_DRAGONRACE_FIRST_PERSON"] = 'Dragon Race First Person'
 L["STATUS_STATE_NORMAL"] = 'Normal'
@@ -605,6 +605,32 @@ L["INTERACTION_ZOOM"] = "Move Closer When Talking to NPCs"
 L["INTERACTION_ZOOM_DESC"] = "While a merchant, quest, bank, mail, auction or similar window is open, move the camera closer; when it closes, return to the previous zoom. Combat always wins. Needs Combat Zoom or Mount Zoom to be on."
 L["INTERACTION_ZOOM_FACTOR"] = "NPC Interaction Distance"
 L["INTERACTION_ZOOM_FACTOR_DESC"] = "Camera distance while an NPC window is open."
+L["STATUS_STATE_HOUSING"] = "House"
+L["STATUS_STATE_RESTING"] = "City / Inn"
+L["STATUS_RETURN_KIND_RESTING"] = "City Return"
+L["RESTING_HEADER"] = "Cities and Inns"
+L["RESTING_ZOOM"] = "Use a Separate City Distance"
+L["RESTING_ZOOM_DESC"] = "Outside combat, use its own distance in cities, inns and other rested areas. Buildings inside a city keep the indoor distance. Needs Combat Zoom or Mount Zoom to be on."
+L["RESTING_ZOOM_FACTOR"] = "City Distance"
+L["RESTING_ZOOM_FACTOR_DESC"] = "Camera distance in cities and other rested areas outside combat."
+L["RESTING_RETURN_DELAY"] = "City Return Delay"
+L["RESTING_RETURN_DELAY_DESC"] = "Delay before returning to Normal after you leave the rested area, so the camera does not jump at its edge."
+L["HOUSING_HEADER"] = "Housing"
+L["HOUSING_ZOOM"] = "Use a Separate House Distance"
+L["HOUSING_ZOOM_DESC"] = "Inside a house (yours or one you visit) use its own distance. While the house editor is open the game controls the camera and Smart Zoom waits. Needs Combat Zoom or Mount Zoom to be on."
+L["HOUSING_ZOOM_FACTOR"] = "House Distance"
+L["HOUSING_ZOOM_FACTOR_DESC"] = "Camera distance inside a house outside combat."
+L["BINDING_NEXT_PRESET"] = "Next distance preset"
+L["BINDING_PREV_PRESET"] = "Previous distance preset"
+L["MSG_PRESET_USAGE"] = "Usage: /mcd preset [next|prev|close|balanced|far|max|default|manual]"
+L["MSG_PRESET_UNAVAILABLE"] = "The current situation has no distance presets (indoors, house, city, NPC, AFK)."
+L["MSG_PRESET_CHANGED"] = "%s preset: %s"
+L["MSG_SPEC_PROFILE_SWITCHED"] = "Specialization changed: profile \"%s\"."
+L["SPEC_PROFILE_HEADER"] = "Profile per Specialization"
+L["SPEC_PROFILE_ENABLE"] = "Switch Profile with Specialization"
+L["SPEC_PROFILE_ENABLE_DESC"] = "When you change specialization, switch to the profile chosen for it below. The choice is saved for this character only. In combat the switch waits until combat ends."
+L["SPEC_PROFILE_SELECT_DESC"] = "Profile to use in this specialization."
+L["SPEC_PROFILE_NONE"] = "Keep current profile"
 
 -- Native settings window
 L["UI_OVERVIEW"] = "Overview"

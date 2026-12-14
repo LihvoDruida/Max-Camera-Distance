@@ -441,6 +441,69 @@ function Compat.SupportsSkyriding()
     return Compat.IS_RETAIL and Compat.INTERFACE >= 100000
 end
 
+-- Player housing (Midnight). The documentation for C_Housing/C_HouseEditor is
+-- generated for every client branch, but only Retail and the PTR implement it,
+-- so every call is feature-detected and a missing API simply reads as "no".
+local function CallBool(func)
+    if type(func) ~= 'function' then return false end
+    local ok, value = pcall(func)
+    return ok and Compat.IsTruthy(value) or false
+end
+
+function Compat.SupportsHousing()
+    return type(_G.C_Housing) == 'table' and type(C_Housing.IsInsideHouse) == 'function'
+end
+
+function Compat.IsInsideHouse()
+    return type(_G.C_Housing) == 'table' and CallBool(C_Housing.IsInsideHouse) or false
+end
+
+function Compat.IsHouseEditorActive()
+    return type(_G.C_HouseEditor) == 'table' and CallBool(C_HouseEditor.IsHouseEditorActive) or false
+end
+
+-- Specializations: Retail, PTR, Mists and Forever. C_SpecializationInfo is the
+-- documented home; older builds only have the globals. 0/nil means "none".
+local function SpecFunction(name)
+    local api = type(_G.C_SpecializationInfo) == 'table' and C_SpecializationInfo or nil
+    local modern = api and ({
+        GetSpecialization = C_SpecializationInfo.GetSpecialization,
+        GetSpecializationInfo = C_SpecializationInfo.GetSpecializationInfo,
+    })[name]
+    if type(modern) == 'function' then return modern end
+    local global = _G[name]
+    return type(global) == 'function' and global or nil
+end
+
+function Compat.GetActiveSpecIndex()
+    local func = SpecFunction('GetSpecialization')
+    if not func then return nil end
+    local ok, index = pcall(func)
+    index = ok and tonumber(Compat.Plain(index)) or nil
+    if not index or index < 1 then return nil end
+    return index
+end
+
+function Compat.GetSpecList()
+    local list = {}
+    local info = SpecFunction('GetSpecializationInfo')
+    if not info or not SpecFunction('GetSpecialization') then return list end
+    local count = 4
+    local countFunc = SpecFunction('GetNumSpecializations')
+    if countFunc then
+        local ok, n = pcall(countFunc)
+        n = ok and tonumber(Compat.Plain(n)) or nil
+        if n then count = math.min(n, 4) end
+    end
+    for index = 1, count do
+        local ok, id, name = pcall(info, index)
+        name = ok and Compat.Plain(name) or nil
+        if type(name) ~= 'string' or name == '' then break end
+        list[#list + 1] = { index = index, id = ok and Compat.Plain(id) or nil, name = name }
+    end
+    return list
+end
+
 -- Prefer the running client's group APIs; old clients use two separate roster
 -- counters. Keep these adapters local to this addon, never install globals.
 local function ReadCount(modern, legacy, limit)

@@ -412,7 +412,7 @@ L["DEBUG_LEVEL_INFO"] = "Інформація"
 L["DEBUG_LEVEL_DEBUG"] = "Налагодження"
 
 -- Runtime diagnostics and slash commands
-L["CMD_USAGE"] = 'Використання: /mcd config | autozoom | automount | peek | comfort | status | perf [reset] | deps | fastzoom | slowzoom | reset | debug on | debug off'
+L["CMD_USAGE"] = 'Використання: /mcd config | autozoom | automount | peek | preset [next|prev] | comfort | status | perf [reset] | deps | fastzoom | slowzoom | reset | debug on | debug off'
 L["STATUS_STATE_AFK"] = 'AFK'
 L["STATUS_STATE_DRAGONRACE_FIRST_PERSON"] = 'Перша особа у гонці'
 L["STATUS_STATE_NORMAL"] = 'Звичайний'
@@ -623,6 +623,32 @@ L["INTERACTION_ZOOM"] = "Наближати камеру під час розм�
 L["INTERACTION_ZOOM_DESC"] = "Поки відкрите вікно торговця, квесту, банку, пошти, аукціону тощо, камера наближається; після закриття повертається попередній зум. Бій завжди має пріоритет. Потрібен бойовий зум або зум на маунті."
 L["INTERACTION_ZOOM_FACTOR"] = "Дистанція під час розмови з NPC"
 L["INTERACTION_ZOOM_FACTOR_DESC"] = "Дистанція камери, поки відкрите вікно NPC."
+L["STATUS_STATE_HOUSING"] = "Будинок"
+L["STATUS_STATE_RESTING"] = "Місто / таверна"
+L["STATUS_RETURN_KIND_RESTING"] = "Повернення після міста"
+L["RESTING_HEADER"] = "Міста й таверни"
+L["RESTING_ZOOM"] = "Окрема дистанція в місті"
+L["RESTING_ZOOM_DESC"] = "Поза боєм у містах, тавернах та інших зонах відпочинку діє своя дистанція. Будівлі в місті зберігають дистанцію приміщення. Потрібен бойовий зум або зум на маунті."
+L["RESTING_ZOOM_FACTOR"] = "Дистанція в місті"
+L["RESTING_ZOOM_FACTOR_DESC"] = "Дистанція камери в містах та інших зонах відпочинку поза боєм."
+L["RESTING_RETURN_DELAY"] = "Затримка повернення після міста"
+L["RESTING_RETURN_DELAY_DESC"] = "Затримка перед поверненням до звичайної дистанції, коли ви виходите із зони відпочинку, щоб камера не смикалася на її межі."
+L["HOUSING_HEADER"] = "Житло"
+L["HOUSING_ZOOM"] = "Окрема дистанція в будинку"
+L["HOUSING_ZOOM_DESC"] = "У будинку (своєму чи в гостях) діє своя дистанція. Поки відкритий редактор житла, камерою керує гра, а розумний зум чекає. Потрібен бойовий зум або зум на маунті."
+L["HOUSING_ZOOM_FACTOR"] = "Дистанція в будинку"
+L["HOUSING_ZOOM_FACTOR_DESC"] = "Дистанція камери в будинку поза боєм."
+L["BINDING_NEXT_PRESET"] = "Наступний пресет дистанції"
+L["BINDING_PREV_PRESET"] = "Попередній пресет дистанції"
+L["MSG_PRESET_USAGE"] = "Використання: /mcd preset [next|prev|close|balanced|far|max|default|manual]"
+L["MSG_PRESET_UNAVAILABLE"] = "Для поточної ситуації пресетів дистанції немає (приміщення, будинок, місто, NPC, AFK)."
+L["MSG_PRESET_CHANGED"] = "Пресет «%s»: %s"
+L["MSG_SPEC_PROFILE_SWITCHED"] = "Спеціалізацію змінено: профіль «%s»."
+L["SPEC_PROFILE_HEADER"] = "Профіль за спеціалізацією"
+L["SPEC_PROFILE_ENABLE"] = "Перемикати профіль разом зі спеціалізацією"
+L["SPEC_PROFILE_ENABLE_DESC"] = "Коли ви змінюєте спеціалізацію, вмикається профіль, вибраний для неї нижче. Вибір зберігається лише для цього персонажа. У бою перемикання чекає кінця бою."
+L["SPEC_PROFILE_SELECT_DESC"] = "Профіль для цієї спеціалізації."
+L["SPEC_PROFILE_NONE"] = "Не змінювати профіль"
 
 -- Native settings window
 L["UI_OVERVIEW"] = "Огляд"

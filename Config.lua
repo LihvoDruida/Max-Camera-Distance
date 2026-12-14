@@ -113,6 +113,10 @@ local function ApplyNow()
     end
 end
 
+local function HousingSupported()
+    return (Compat.SupportsHousing and Compat.SupportsHousing()) and true or false
+end
+
 local function GamePadSupported()
     return (ns.GamePad and ns.GamePad.IsSupported and ns.GamePad:IsSupported()) and true or false
 end
@@ -471,6 +475,8 @@ local function StateText(value)
     if value == "mount" then return L["STATUS_STATE_MOUNT"] or "Mount" end
     if value == "indoor" then return L["STATUS_STATE_INDOOR"] or "Indoors" end
     if value == "interaction" then return L["STATUS_STATE_INTERACTION"] or "NPC Interaction" end
+    if value == "housing" then return L["STATUS_STATE_HOUSING"] or "House" end
+    if value == "resting" then return L["STATUS_STATE_RESTING"] or "City / Inn" end
     if value == "normal" then return L["STATUS_STATE_NORMAL"] or "Normal" end
     if value == "manual" then return L["STATUS_STATE_MANUAL"] or "Manual" end
     return L["STATUS_STATE_NONE"] or "None"
@@ -508,6 +514,7 @@ local function PendingReturnText(snapshot)
     local contextText = snapshot.pendingReturnContext and ContextText(snapshot.pendingReturnContext) or (L["STATUS_STATE_NONE"] or "None")
     local delayText = (snapshot.pendingReturnKind == "mount" and (L["STATUS_RETURN_KIND_MOUNT"] or "Mount Return"))
         or (snapshot.pendingReturnKind == "indoor" and (L["STATUS_RETURN_KIND_INDOOR"] or "Indoor Return"))
+        or (snapshot.pendingReturnKind == "resting" and (L["STATUS_RETURN_KIND_RESTING"] or "City Return"))
         or (L["STATUS_RETURN_KIND_COMBAT"] or "Combat Return")
     return string.format(
         L["STATUS_PENDING_RETURN_ACTIVE"] or "%s: %s, %.1fs remaining (total %.1fs).",
@@ -1657,6 +1664,67 @@ function Config:SetupOptions()
                         set = function(_, val) SetOption("indoorReturnDelay", val) end,
                         order = 66.4,
                         disabled = function() return not GetOption("indoorZoom") end,
+                    },
+                    restingHeader = { type = "header", name = L["RESTING_HEADER"] or "Cities and Inns", order = 66.5 },
+                    restingZoom = {
+                        type = "toggle",
+                        name = L["RESTING_ZOOM"] or "Use a Separate City Distance",
+                        desc = L["RESTING_ZOOM_DESC"] or "Outside combat, use its own distance in cities, inns and other rested areas. Buildings inside a city keep the indoor distance. Needs Combat Zoom or Mount Zoom to be on.",
+                        get = function() return GetOption("restingZoom") end,
+                        set = function(_, val) SetOption("restingZoom", val) end,
+                        order = 66.6,
+                        disabled = function() return not (GetOption("autoCombatZoom") or GetOption("autoMountZoom")) end,
+                        width = "full",
+                    },
+                    restingZoomFactor = {
+                        type = "range",
+                        name = (L["RESTING_ZOOM_FACTOR"] or "City Distance") .. " (" .. L["UI_YARDS"] .. ")",
+                        desc = L["RESTING_ZOOM_FACTOR_DESC"] or "Camera distance in cities and other rested areas outside combat.",
+                        min = 1.0,
+                        max = maxDistance,
+                        step = 1.0,
+                        get = function() return GetOption("restingZoomFactor") end,
+                        set = function(_, val) SetOption("restingZoomFactor", val) end,
+                        order = 66.7,
+                        disabled = function() return not GetOption("restingZoom") end,
+                    },
+                    restingReturnDelay = {
+                        type = "range",
+                        name = L["RESTING_RETURN_DELAY"] or "City Return Delay",
+                        desc = L["RESTING_RETURN_DELAY_DESC"] or "Delay before returning to Normal after you leave the rested area, so the camera does not jump at its edge.",
+                        min = 0,
+                        max = 10,
+                        step = 0.1,
+                        get = function() return GetOption("restingReturnDelay") end,
+                        set = function(_, val) SetOption("restingReturnDelay", val) end,
+                        order = 66.8,
+                        disabled = function() return not GetOption("restingZoom") end,
+                    },
+                    housingHeader = { type = "header", name = L["HOUSING_HEADER"] or "Housing", order = 66.9,
+                        hidden = function() return not HousingSupported() end },
+                    housingZoom = {
+                        type = "toggle",
+                        name = L["HOUSING_ZOOM"] or "Use a Separate House Distance",
+                        desc = L["HOUSING_ZOOM_DESC"] or "Inside a house (yours or one you visit) use its own distance. While the house editor is open the game controls the camera and Smart Zoom waits. Needs Combat Zoom or Mount Zoom to be on.",
+                        get = function() return GetOption("housingZoom") end,
+                        set = function(_, val) SetOption("housingZoom", val) end,
+                        order = 66.91,
+                        hidden = function() return not HousingSupported() end,
+                        disabled = function() return not (GetOption("autoCombatZoom") or GetOption("autoMountZoom")) end,
+                        width = "full",
+                    },
+                    housingZoomFactor = {
+                        type = "range",
+                        name = (L["HOUSING_ZOOM_FACTOR"] or "House Distance") .. " (" .. L["UI_YARDS"] .. ")",
+                        desc = L["HOUSING_ZOOM_FACTOR_DESC"] or "Camera distance inside a house outside combat.",
+                        min = 1.0,
+                        max = maxDistance,
+                        step = 1.0,
+                        get = function() return GetOption("housingZoomFactor") end,
+                        set = function(_, val) SetOption("housingZoomFactor", val) end,
+                        order = 66.92,
+                        hidden = function() return not HousingSupported() end,
+                        disabled = function() return not GetOption("housingZoom") end,
                     },
                     interactionHeader = { type = "header", name = L["INTERACTION_HEADER"] or "NPC Interaction", order = 67 },
                     interactionZoom = {

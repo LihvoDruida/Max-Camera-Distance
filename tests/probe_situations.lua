@@ -10,13 +10,17 @@ _G.GetRealmName = function() return "Realm" end
 _G.UnitClass = function() return "Warrior", "WARRIOR" end
 local now = 100
 _G.GetTime = function() return now end
-local world = { mounted = false, taxi = false, vehicle = false, indoors = false, instance = false, combat = false }
+local world = { mounted = false, taxi = false, vehicle = false, indoors = false, instance = false, combat = false,
+    house = false, editor = false, resting = false }
 local zoom = 15
 _G.UnitIsAFK = function() return false end
 _G.IsMounted = function() return world.mounted end
 _G.UnitOnTaxi = function() return world.taxi end
 _G.UnitInVehicle = function() return world.vehicle end
 _G.IsIndoors = function() return world.indoors end
+_G.IsResting = function() return world.resting end
+_G.C_Housing = { IsInsideHouse = function() return world.house end }
+_G.C_HouseEditor = { IsHouseEditorActive = function() return world.editor end }
 _G.UnitAffectingCombat = function() return world.combat end
 _G.InCombatLockdown = function() return world.combat end
 _G.GetCameraZoom = function() return zoom end
@@ -97,6 +101,8 @@ end
 local function reset()
     for k in pairs(world) do world[k] = false end
     db.indoorZoom, db.indoorZoomInInstances = false, false
+    db.housingZoom, db.restingZoom = false, false
+    f._houseEditor = nil
     db.mountZoomOnTaxi, db.mountZoomInVehicle = true, false
     evaluate("reset", 20)
     assert(zoom == 15, "reset did not return to the normal distance (" .. tostring(zoom) .. ")")
@@ -240,19 +246,143 @@ assert(f:ClearInteractions() and not f:IsInteractionActive(), "loading screen di
 db.interactionZoom = false
 db.zoomRestoreSetting = "never"
 
--- 12. Slash command, bindings and events are wired.
+-- 12. Housing: own distance inside a house, above indoor, below combat and
+--     the NPC window; the house editor pauses Smart Zoom until it closes.
+assert(db.housingZoom == false and db.housingZoomFactor == 10, "housing defaults changed")
+reset()
+world.house, world.indoors = true, true
+assert(evaluate("house_off") == 15, "house distance is not opt-in")
+db.housingZoom, db.indoorZoom = true, true
+assert(evaluate("house_in") == 10 and stateOf() == "housing", "house distance did not beat indoor")
+f:RefreshIndoorWatch(db)
+assert(f._indoorWatch:IsShown(), "place poller not running for the house")
+world.house = false
+assert(evaluate("house_out") == 12 and stateOf() == "indoor", "leaving the house did not fall back to indoor")
+world.house = true
+evaluate("house_back")
+world.combat = true
+evaluate("house_pull")
+assert(stateOf() == "combat", "combat did not beat the house distance")
+world.combat = false
+evaluate("house_drop", 20)
+assert(zoom == 10 and stateOf() == "housing", "combat in the house did not return to the house distance")
+f:OnInteractionFrame(true, 5)
+db.interactionZoom = true
+assert(evaluate("house_vendor") == 8, "NPC window in the house did not win")
+f:OnInteractionFrame(false, 5)
+db.interactionZoom = false
+evaluate("house_vendor_closed")
+-- The editor: the game owns the camera, Smart Zoom must not move it.
+world.editor = true
+assert(f:OnHouseEditorChanged(), "editor open was not noticed")
+zoom = 25 -- the editor camera moved
+world.house = false
+evaluate("editor_event")
+assert(zoom == 25, "Smart Zoom moved the camera while the house editor was open")
+world.house = true
+world.editor = false
+assert(f:OnHouseEditorChanged(), "editor close was not noticed")
+advance(0.2)
+assert(zoom == 10 and stateOf() == "housing", "closing the editor did not re-apply the house distance")
+assert(not f:OnHouseEditorChanged(), "unchanged editor state triggered an update")
+-- A client without the housing API: no state, no poller for it.
+local housing, editor = _G.C_Housing, _G.C_HouseEditor
+_G.C_Housing, _G.C_HouseEditor = nil, nil
+db.indoorZoom = false
+world.indoors = false
+assert(evaluate("no_housing_api", 20) == 15 and stateOf() == "normal", "house state without the housing API")
+assert(not ns.Compat.SupportsHousing() and not f:IsHouseEditorActive(), "missing housing API read as present")
+f:RefreshIndoorWatch(db)
+assert(not f._indoorWatch:IsShown(), "place poller ran without any place API")
+_G.C_Housing, _G.C_HouseEditor = housing, editor
+reset()
+
+-- 13. Cities and inns: IsResting() gives its own calm distance with a
+--     delayed return, below indoor, ignored inside instances.
+assert(db.restingZoom == false and db.restingZoomFactor == 15 and db.restingReturnDelay == 2, "resting defaults changed")
+reset()
+db.restingZoomFactor = 25 -- the default equals the normal distance here
+world.resting = true
+assert(evaluate("city_off") == 15, "city distance is not opt-in")
+db.restingZoom = true
+assert(evaluate("city") == 25 and stateOf() == "resting", "city distance did not apply")
+world.resting = false
+assert(evaluate("city_exit", 1) == 25, "leaving the city did not wait for the return delay")
+world.resting = true
+evaluate("city_back", 3)
+assert(zoom == 25 and stateOf() == "resting", "a stale city return fired after walking back in")
+world.resting = false
+evaluate("city_exit_again", 2.5)
+assert(zoom == 15 and stateOf() == "normal", "city return did not finish after the delay")
+-- An inn in the city takes the indoor distance; leaving it goes back to the city.
+world.resting = true
+db.indoorZoom = true
+world.indoors = true
+assert(evaluate("inn") == 12 and stateOf() == "indoor", "indoor did not beat the city distance")
+world.indoors = false
+evaluate("inn_exit", 2)
+assert(zoom == 25 and stateOf() == "resting", "leaving the inn did not return to the city distance")
+-- Combat in the city wins; instances ignore rested areas.
+world.combat = true
+evaluate("city_pull")
+assert(stateOf() == "combat", "combat did not beat the city distance")
+world.combat = false
+evaluate("city_drop", 20)
+assert(stateOf() == "resting", "combat in the city did not return to the city distance")
+world.instance = true
+assert(evaluate("instance_rest", 20) == 15 and stateOf() == "normal", "a rested area inside an instance used the city distance")
+db.restingZoomFactor = 15
+reset()
+
+-- 14. Preset cycle: steps the preset of the current situation only.
+reset()
+assert(f:GetCycleDistanceKey(db) == "minZoomFactor", "normal state did not cycle the normal preset")
+db.normalZoomPreset = "manual" -- 15 yd manual: the next preset beyond it is Balanced (21 yd)
+assert(f:CyclePreset(1) == "balanced" and zoom == 21, "next preset from manual 15 yd was not Balanced")
+assert(f:CyclePreset(1) == "far" and f:CyclePreset(1) == "max" and f:CyclePreset(1) == "close", "preset cycle did not wrap")
+assert(f:CyclePreset(-1) == "max", "previous preset did not wrap backwards")
+assert(db.mountZoomPreset == "manual", "cycling the normal preset changed the mount preset")
+world.mounted = true
+evaluate("cycle_mount")
+assert(f:GetCycleDistanceKey(db) == "mountZoomFactor", "mounted state did not cycle the mount preset")
+assert(f:CyclePreset("close") == "close" and db.mountZoomPreset == "close" and zoom == 14, "named mount preset was not applied")
+assert(f:CyclePreset("manual") == "manual" and zoom == 35, "manual did not return to the slider distance")
+assert(f:CyclePreset("nonsense") == nil, "an unknown preset name was accepted")
+world.mounted = false
+db.indoorZoom, world.indoors = true, true
+evaluate("cycle_indoor")
+local none, noneState = f:CyclePreset(1)
+assert(none == nil and noneState == "indoor", "indoor state (no presets) changed a preset")
+db.indoorZoom, world.indoors = false, false
+db.autoCombatZoom, db.autoMountZoom = false, false
+assert(f:GetCycleDistanceKey(db) == "maxZoomFactor", "Smart Zoom off did not cycle the manual maximum")
+db.autoCombatZoom, db.autoMountZoom = true, true
+db.normalZoomPreset, db.manualMaxPreset = "manual", "manual"
+local said = {}
+local send = f.SendMessage
+f.SendMessage = function(_, text) said[#said + 1] = text end
+assert(f:RunPresetCommand("next") == "balanced", "/mcd preset next failed")
+assert(#said == 1, "/mcd preset next did not report the new preset")
+assert(f:RunPresetCommand("bogus") == nil and #said == 2, "/mcd preset bogus did not print usage")
+f.SendMessage = send
+f:CyclePreset("manual")
+reset()
+
+-- 15. Slash command, bindings and events are wired.
 local core = assert(io.open("Core.lua")):read("*a")
 local bindings = assert(io.open("Bindings.xml")):read("*a")
 local functions = assert(io.open("Functions.lua")):read("*a")
-for _, name in ipairs({ "MAXCAMDIST_PEEK", "MAXCAMDIST_TOGGLE_COMBAT_ZOOM", "MAXCAMDIST_TOGGLE_MOUNT_ZOOM" }) do
+for _, name in ipairs({ "MAXCAMDIST_NEXT_PRESET", "MAXCAMDIST_PREV_PRESET", "MAXCAMDIST_PEEK", "MAXCAMDIST_TOGGLE_COMBAT_ZOOM", "MAXCAMDIST_TOGGLE_MOUNT_ZOOM" }) do
     assert(bindings:find('name="' .. name .. '"', 1, true), "binding missing: " .. name)
     assert(core:find("BINDING_NAME_" .. name, 1, true), "binding label missing: " .. name)
 end
 assert(bindings:find('runOnUp="true"', 1, true), "peek binding does not see key release")
 assert(functions:find('command == "peek"', 1, true), "slash command peek missing")
+assert(functions:find('command == "preset"', 1, true), "slash command preset missing")
 for _, event in ipairs({ "ZONE_CHANGED", "ZONE_CHANGED_INDOORS",
-    "PLAYER_INTERACTION_MANAGER_FRAME_SHOW", "PLAYER_INTERACTION_MANAGER_FRAME_HIDE" }) do
+    "PLAYER_INTERACTION_MANAGER_FRAME_SHOW", "PLAYER_INTERACTION_MANAGER_FRAME_HIDE",
+    "PLAYER_UPDATE_RESTING", "HOUSE_PLOT_ENTERED", "HOUSE_PLOT_EXITED", "HOUSE_EDITOR_MODE_CHANGED" }) do
     assert(core:find("eventHandlers." .. event .. " =", 1, true), "Core does not handle " .. event)
 end
 
-print("probe_situations: PASS (taxi, vehicle opt-in, indoor distance + doorway delay, combat return indoors, instances, poller, peek, NPC interaction)")
+print("probe_situations: PASS (taxi, vehicle opt-in, indoor distance + doorway delay, combat return indoors, instances, poller, peek, NPC interaction, housing + editor, city, preset cycle)")

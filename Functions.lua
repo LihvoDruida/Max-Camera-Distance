@@ -230,8 +230,11 @@ local ZOOM_STATE_NONE = ZOOM_STATE_NORMAL
 -- the normal return delays. Stored as fields: this chunk is at the local limit.
 Functions.ZOOM_STATE_INDOOR = "indoor"
 Functions.ZOOM_STATE_INTERACTION = "interaction"
+Functions.ZOOM_STATE_HOUSING = "housing"
+Functions.ZOOM_STATE_RESTING = "resting"
+Functions.CALM_STATES = { normal = true, indoor = true, housing = true, resting = true }
 function Functions.IsCalmState(state)
-    return state == ZOOM_STATE_NORMAL or state == Functions.ZOOM_STATE_INDOOR
+    return state ~= nil and Functions.CALM_STATES[state] == true
 end
 
 local currentZoomState = (CameraStateController and CameraStateController.GetState and CameraStateController:GetState()) or ZOOM_STATE_NORMAL
@@ -727,6 +730,9 @@ local function SanitizeRuntimeProfile(db)
     db.indoorZoomFactor = ClampNumber(db.indoorZoomFactor, 1, maxYards) or 12
     db.indoorReturnDelay = ClampNumber(db.indoorReturnDelay, 0, 10) or 1.5
     db.interactionZoomFactor = ClampNumber(db.interactionZoomFactor, 1, maxYards) or 8
+    db.housingZoomFactor = ClampNumber(db.housingZoomFactor, 1, maxYards) or 10
+    db.restingZoomFactor = ClampNumber(db.restingZoomFactor, 1, maxYards) or 15
+    db.restingReturnDelay = ClampNumber(db.restingReturnDelay, 0, 10) or 2
     db.cameraIndirectOffset = ClampNumber(db.cameraIndirectOffset, 0, 10) or GetIndirectOffsetDefault()
     if IS_FOREVER then
         local envDefaults = defaults and defaults.FOREVER_ENVIRONMENT
@@ -2087,6 +2093,22 @@ local LAZY_SIGNALS = {
         if db.indoorZoomInInstances then return true end
         return not SafeIsInInstance()
     end,
+    -- Player housing (Retail/PTR). The house interior has its own distance;
+    -- the plot outside it is the ordinary world.
+    insideHouse = function()
+        return Compat.IsInsideHouse and Compat.IsInsideHouse() or false
+    end,
+    housingZoomActive = function(db, s)
+        return (db and db.housingZoom and s.insideHouse) and true or false
+    end,
+    -- Cities and inns. A rested area inside an instance is ignored, as indoors.
+    isResting = function()
+        return SafeBoolCall(_G.IsResting)
+    end,
+    restingZoomActive = function(db, s)
+        if not (db and db.restingZoom) or not s.isResting then return false end
+        return not SafeIsInInstance()
+    end,
     isFlying = function()
         return SafeBoolCall(IsFlying, "player")
     end,
@@ -2254,8 +2276,13 @@ local function ResolveZoomTarget(db, includeDiagnostics)
         state = ZOOM_STATE_MOUNT
     elseif db and not db.autoCombatZoom and not db.autoMountZoom then
         state = ZOOM_STATE_MANUAL
+    elseif db and signals.housingZoomActive then
+        state = Functions.ZOOM_STATE_HOUSING
     elseif db and signals.indoorZoomActive then
+        -- An inn inside a city takes the indoor distance.
         state = Functions.ZOOM_STATE_INDOOR
+    elseif db and signals.restingZoomActive then
+        state = Functions.ZOOM_STATE_RESTING
     end
 
     local targetYards, targetDistanceKey, targetSourceType, targetPresetId
@@ -2301,6 +2328,16 @@ local function ResolveZoomTarget(db, includeDiagnostics)
     elseif state == Functions.ZOOM_STATE_INDOOR then
         targetDistanceKey = "indoorZoomFactor"
         targetYards = NormalizeTargetYards(db.indoorZoomFactor or 12)
+        targetSourceType = "manual"
+        targetPresetId = "manual"
+    elseif state == Functions.ZOOM_STATE_HOUSING then
+        targetDistanceKey = "housingZoomFactor"
+        targetYards = NormalizeTargetYards(db.housingZoomFactor or 10)
+        targetSourceType = "manual"
+        targetPresetId = "manual"
+    elseif state == Functions.ZOOM_STATE_RESTING then
+        targetDistanceKey = "restingZoomFactor"
+        targetYards = NormalizeTargetYards(db.restingZoomFactor or 15)
         targetSourceType = "manual"
         targetPresetId = "manual"
     elseif db.autoCombatZoom then
@@ -3469,7 +3506,11 @@ function Functions:ShouldApplyOptionImmediately(key)
         return state == Functions.ZOOM_STATE_INTERACTION
     elseif key == "indoorZoomFactor" then
         return state == Functions.ZOOM_STATE_INDOOR
-    elseif key == "indoorReturnDelay" then
+    elseif key == "housingZoomFactor" then
+        return state == Functions.ZOOM_STATE_HOUSING
+    elseif key == "restingZoomFactor" then
+        return state == Functions.ZOOM_STATE_RESTING
+    elseif key == "indoorReturnDelay" or key == "restingReturnDelay" then
         return false
     elseif key == "minZoomFactor" then
         return state == ZOOM_STATE_NONE and GetDistancePresetId(db, key) == "manual"
@@ -3534,7 +3575,8 @@ function Functions:UpdateSmartZoomState(event)
     -- AFK zoom has its own distance and entry snapshot. Queued world/combat
     -- updates must not replace that target or overwrite normal-state history.
     -- A held peek owns the camera the same way until the key is released.
-    if afkActive or Functions._peek then return end
+    -- The house editor drives its own camera; Smart Zoom waits until it closes.
+    if afkActive or Functions._peek or Functions:IsHouseEditorActive() then return end
     local db = DB()
     Functions:RefreshIndoorWatch(db)
     if not db then return end
@@ -3667,6 +3709,10 @@ function Functions:UpdateSmartZoomState(event)
             -- so walking along a threshold does not pump the camera.
             returnKind = "indoor"
             delay = db.indoorReturnDelay or 0
+        elseif previousState == Functions.ZOOM_STATE_RESTING then
+            -- Same hysteresis at the edge of a city or an inn's rested area.
+            returnKind = "resting"
+            delay = db.restingReturnDelay or 0
         end
 
         local myToken = stateToken
@@ -3736,10 +3782,20 @@ end
 -- on. It is hidden - and costs nothing - whenever Indoor Distance is off.
 Functions.INDOOR_POLL_SECONDS = 0.25
 
+-- The same poller watches the house interior (C_Housing.IsInsideHouse has no
+-- enter/leave event either; HOUSE_PLOT_* only cover the plot outside).
+function Functions:GetPlaceKey(db)
+    local indoors = db and db.indoorZoom and SafeBoolCall(_G.IsIndoors) or false
+    local house = db and db.housingZoom and Compat.IsInsideHouse and Compat.IsInsideHouse() or false
+    return (indoors and "i" or "-") .. (house and "h" or "-")
+end
+
 function Functions:RefreshIndoorWatch(db)
     db = db or DB()
-    local wanted = db and db.indoorZoom and (db.autoCombatZoom or db.autoMountZoom)
-        and type(_G.IsIndoors) == "function" and true or false
+    local smart = db and (db.autoCombatZoom or db.autoMountZoom)
+    local wantIndoor = db and db.indoorZoom and type(_G.IsIndoors) == "function"
+    local wantHouse = db and db.housingZoom and Compat.SupportsHousing and Compat.SupportsHousing()
+    local wanted = smart and (wantIndoor or wantHouse) and true or false
     local watch = self._indoorWatch
     if not wanted then
         if watch then watch:Hide() end
@@ -3753,19 +3809,41 @@ function Functions:RefreshIndoorWatch(db)
             frame.elapsed = frame.elapsed + (tonumber(elapsed) or 0)
             if frame.elapsed < Functions.INDOOR_POLL_SECONDS then return end
             frame.elapsed = 0
-            local indoors = SafeBoolCall(_G.IsIndoors)
-            if indoors ~= frame.lastIndoors then
-                frame.lastIndoors = indoors
+            local place = Functions:GetPlaceKey(DB())
+            if place ~= frame.lastPlace then
+                frame.lastPlace = place
                 Functions:RequestUpdate("combat-only")
             end
         end)
         self._indoorWatch = watch
     end
     if not watch:IsShown() then
-        watch.lastIndoors = SafeBoolCall(_G.IsIndoors)
+        watch.lastPlace = self:GetPlaceKey(db)
         watch.elapsed = 0
         watch:Show()
     end
+end
+
+-- =====================================================================
+-- HOUSE EDITOR
+-- =====================================================================
+-- While the house editor is open the game positions the camera itself, so
+-- Smart Zoom pauses (as during a peek). Closing it re-applies the current state.
+function Functions:IsHouseEditorActive()
+    return Compat.IsHouseEditorActive and Compat.IsHouseEditorActive() or false
+end
+
+function Functions:OnHouseEditorChanged()
+    local active = self:IsHouseEditorActive()
+    if active == (self._houseEditor or false) then return false end
+    self._houseEditor = active
+    if active then
+        stateToken = stateToken + 1
+        CancelTransition()
+    else
+        self:UpdateSmartZoomState("manual_update")
+    end
+    return true
 end
 
 -- =====================================================================
@@ -3957,6 +4035,111 @@ function Functions:RestoreComfortMode()
     self:AdjustCamera(true)
     NotifyConfigChanged()
     return true
+end
+
+-- =====================================================================
+-- PRESET CYCLE (key binding / "/mcd preset")
+-- =====================================================================
+-- Steps the distance preset of the situation the camera is in right now (open
+-- world, mount, the current combat activity, or the manual maximum when Smart
+-- Zoom is off). Other situations keep their presets. Manual is never a stop:
+-- from a manual distance the next step is the first preset beyond it.
+Functions.PRESET_CYCLE = { "close", "balanced", "far", "max" }
+Functions.PRESET_ALIASES = { default = "client_default", game = "client_default", client_default = "client_default",
+    close = "close", balanced = "balanced", far = "far", max = "max", manual = "manual" }
+
+function Functions:GetCycleDistanceKey(db)
+    db = db or DB()
+    if not db then return nil end
+    local state, _, _, _, _, _, _, _, distanceKey = ResolveZoomTarget(db, false)
+    if state == ZOOM_STATE_MANUAL then distanceKey = "maxZoomFactor" end
+    if state == ZOOM_STATE_AFK or state == ZOOM_STATE_DRAGON_RACE_FIRST_PERSON then return nil, state end
+    if not (distanceKey and DISTANCE_PRESET_BINDINGS[distanceKey]) then return nil, state end
+    return distanceKey, state
+end
+
+-- step: 1 / -1, or a preset id. Returns presetId, distanceKey, yards; or nil
+-- and the state that has no preset.
+function Functions:CyclePreset(step)
+    local db = DB()
+    if not db then return nil end
+    -- A key press is rare: read the situation fresh, not from the signal cache.
+    self:InvalidateRuntimeCaches()
+    local distanceKey, state = self:GetCycleDistanceKey(db)
+    if not distanceKey then return nil, state end
+    local presetKey = DISTANCE_PRESET_BINDINGS[distanceKey]
+    local current = GetDistancePresetId(db, distanceKey)
+    local cycle = self.PRESET_CYCLE
+    local nextId
+    if type(step) == "string" then
+        nextId = self.PRESET_ALIASES[step]
+        if not nextId then return nil, state end
+    else
+        local direction = (tonumber(step) or 1) < 0 and -1 or 1
+        local index
+        for i, id in ipairs(cycle) do
+            if id == current then index = i end
+        end
+        if index then
+            nextId = cycle[(index - 1 + direction) % #cycle + 1]
+        else
+            -- Manual or Game Default: continue from the distance in use.
+            local yards = tonumber((GetDistanceValue(db, distanceKey))) or 0
+            if direction > 0 then
+                nextId = cycle[1]
+                for _, id in ipairs(cycle) do
+                    if (GetPresetDistanceValue(id, db, distanceKey) or 0) > yards then nextId = id break end
+                end
+            else
+                nextId = cycle[#cycle]
+                for i = #cycle, 1, -1 do
+                    if (GetPresetDistanceValue(cycle[i], db, distanceKey) or 0) < yards then nextId = cycle[i] break end
+                end
+            end
+        end
+    end
+    db[presetKey] = nextId
+    self:AdjustCamera(true)
+    if ns.Config and ns.Config.NotifyChange then ns.Config:NotifyChange() end
+    local yards = GetDistanceValue(db, distanceKey)
+    return nextId, distanceKey, yards
+end
+
+function Functions:GetPresetSituationLabel(distanceKey)
+    if distanceKey == "maxZoomFactor" then return L["STATUS_STATE_MANUAL"] or "Manual" end
+    if distanceKey == "minZoomFactor" then return L["STATUS_STATE_NORMAL"] or "Normal" end
+    if distanceKey == "mountZoomFactor" then return L["STATUS_STATE_MOUNT"] or "Mount" end
+    local context = COMBAT_CONTEXT_BY_DISTANCE_KEY[distanceKey]
+    local def = context and Contexts and Contexts.DEFINITIONS and Contexts.DEFINITIONS[context]
+    if def then
+        return string.format("%s: %s", L["STATUS_STATE_COMBAT"] or "Combat", L[def.labelKey] or def.defaultLabel or context)
+    end
+    return tostring(distanceKey)
+end
+
+function Functions:RunPresetCommand(arg)
+    local step = 1
+    if arg == "prev" or arg == "previous" or arg == "-" then
+        step = -1
+    elseif arg ~= "" and arg ~= "next" and arg ~= "+" then
+        step = arg
+        if not self.PRESET_ALIASES[arg] then
+            self:SendMessage(L["MSG_PRESET_USAGE"] or "Usage: /mcd preset [next|prev|close|balanced|far|max|default|manual]")
+            return nil
+        end
+    end
+    local presetId, distanceKey, yards = self:CyclePreset(step)
+    if not presetId then
+        self:SendMessage(L["MSG_PRESET_UNAVAILABLE"] or "This situation has no distance presets.")
+        return nil
+    end
+    local choices = self:GetPresetChoices(distanceKey)
+    local label = choices[presetId] or presetId
+    if presetId == "manual" then
+        label = string.format("%s (%.1f yd)", label, tonumber(yards) or 0)
+    end
+    self:SendMessage(string.format(L["MSG_PRESET_CHANGED"] or "%s preset: %s", self:GetPresetSituationLabel(distanceKey), label))
+    return presetId
 end
 
 function Functions:ResetCombatRhythm()
@@ -4189,8 +4372,8 @@ function Functions:AdjustCamera(forceNow)
     Functions:UpdateActionCam()
     Functions:RefreshIndoorWatch(db)
 
-    if Functions._peek then
-        -- The held peek owns zoom and cap; managed CVars still apply.
+    if Functions._peek or Functions:IsHouseEditorActive() then
+        -- A held peek or the house editor owns zoom and cap; managed CVars still apply.
         Functions:ApplyManagedCVars()
         return
     end
@@ -4750,7 +4933,7 @@ function Functions:SlashCmdHandler(msg)
     local db = ns.Database.db.profile
 
     if command == "" or command == "help" then
-        Functions:SendMessage(L["CMD_USAGE"] or "Usage: /mcd config | autozoom | automount | peek | comfort [on|off] | shoulder [toggle|swap|center] | status | perf [reset] | gamepad [cvars] | deps | fastzoom | slowzoom | reset | debug on | debug off")
+        Functions:SendMessage(L["CMD_USAGE"] or "Usage: /mcd config | autozoom | automount | peek | preset [next|prev] | comfort [on|off] | shoulder [toggle|swap|center] | status | perf [reset] | gamepad [cvars] | deps | fastzoom | slowzoom | reset | debug on | debug off")
 
     elseif command == "config" then
         if ns.Config and ns.Config.Open then
@@ -4796,6 +4979,9 @@ function Functions:SlashCmdHandler(msg)
         else
             Functions:TogglePeek()
         end
+
+    elseif command == "preset" then
+        Functions:RunPresetCommand(arg)
 
     elseif command == "comfort" then
         if arg == "off" or (arg == "" and Functions:IsComfortModeApplied(db)) then

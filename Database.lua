@@ -260,6 +260,15 @@ local PROFILE_DEFAULTS = {
     interactionZoom = false,
     interactionZoomFactor = 8,
 
+    -- Inside your house or a visited one (Retail/PTR; Smart Zoom must be on).
+    housingZoom = false,
+    housingZoomFactor = 10,
+
+    -- Cities, inns and other rested areas outside instances (Smart Zoom must be on).
+    restingZoom = false,
+    restingZoomFactor = 15,
+    restingReturnDelay = 2,
+
     -- Per-activity combat distances and return delays are generated from
     -- ns.Contexts.DEFINITIONS just below, so the taxonomy lives in exactly one
     -- place. World PvP detection can be switched off for players who are
@@ -585,7 +594,11 @@ function Database:ApplyMigrations(profile)
     profile.indoorZoomFactor = Clamp(tonumber(profile.indoorZoomFactor) or PROFILE_DEFAULTS.indoorZoomFactor, 1, MAX_YARDS)
     profile.indoorReturnDelay = Clamp(tonumber(profile.indoorReturnDelay) or PROFILE_DEFAULTS.indoorReturnDelay, 0, 10)
     profile.interactionZoomFactor = Clamp(tonumber(profile.interactionZoomFactor) or PROFILE_DEFAULTS.interactionZoomFactor, 1, MAX_YARDS)
-    for _, key in ipairs({ "mountZoomOnTaxi", "mountZoomInVehicle", "indoorZoom", "indoorZoomInInstances", "interactionZoom" }) do
+    profile.housingZoomFactor = Clamp(tonumber(profile.housingZoomFactor) or PROFILE_DEFAULTS.housingZoomFactor, 1, MAX_YARDS)
+    profile.restingZoomFactor = Clamp(tonumber(profile.restingZoomFactor) or PROFILE_DEFAULTS.restingZoomFactor, 1, MAX_YARDS)
+    profile.restingReturnDelay = Clamp(tonumber(profile.restingReturnDelay) or PROFILE_DEFAULTS.restingReturnDelay, 0, 10)
+    for _, key in ipairs({ "mountZoomOnTaxi", "mountZoomInVehicle", "indoorZoom", "indoorZoomInInstances", "interactionZoom",
+        "housingZoom", "restingZoom" }) do
         profile[key] = NormalizeBoolean(profile[key], PROFILE_DEFAULTS[key])
     end
     -- Per-activity return delays are clamped in the Contexts loop above.
@@ -952,7 +965,7 @@ function Database:GetProfileOptions(L)
         end
         return result
     end
-    return {
+    local options = {
         type = "group", name = L["PROFILES"], order = 8,
         args = {
             current = { type = "description", order = 1,
@@ -974,11 +987,161 @@ function Database:GetProfileOptions(L)
                 set = function(_, key) Database.db:CopyProfile(key) end },
             delete = { type = "select", name = L["UI_DELETE_PROFILE"], order = 5, confirm = true,
                 values = function() return values(true) end, get = function() return nil end,
-                set = function(_, key) Database.db:DeleteProfile(key) end },
+                set = function(_, key)
+                    Database.db:DeleteProfile(key)
+                    Database:PruneSpecProfiles()
+                end },
             reset = { type = "execute", name = L["RESET_BUTTON"], order = 6, confirm = true,
                 func = function() Database:ResetCurrentProfile() end },
         },
     }
+    self:AddSpecProfileOptions(options.args, L, values)
+    return options
+end
+
+local SPEC_NONE = "__none"
+function Database:AddSpecProfileOptions(args, L, values)
+    local function specs() return Compat.GetSpecList and Compat.GetSpecList() or {} end
+    local function noSpecs() return #specs() == 0 end
+    args.specHeader = { type = "header", name = L["SPEC_PROFILE_HEADER"], order = 20, hidden = noSpecs }
+    args.specProfiles = { type = "toggle", name = L["SPEC_PROFILE_ENABLE"], desc = L["SPEC_PROFILE_ENABLE_DESC"],
+        order = 21, width = "full", hidden = noSpecs,
+        get = function() return Database:IsSpecProfileEnabled() end,
+        set = function(_, value) Database:SetSpecProfileEnabled(value) end }
+    for slot = 1, 4 do
+        args["specProfile" .. slot] = { type = "select", order = 21 + slot,
+            name = function()
+                local spec = specs()[slot]
+                return spec and spec.name or ""
+            end,
+            desc = L["SPEC_PROFILE_SELECT_DESC"],
+            hidden = function() return specs()[slot] == nil end,
+            disabled = function() return not Database:IsSpecProfileEnabled() end,
+            values = function()
+                local result = values(false)
+                result[SPEC_NONE] = L["SPEC_PROFILE_NONE"]
+                return result
+            end,
+            get = function() return Database:GetSpecProfile(slot) or SPEC_NONE end,
+            set = function(_, key) Database:SetSpecProfile(slot, key ~= SPEC_NONE and key or nil) end }
+    end
+end
+
+-- ============================================================================
+-- PROFILE PER SPECIALIZATION
+-- ============================================================================
+-- A per-character map "spec index -> profile name", kept in the raw
+-- SavedVariables next to profileKeys (not inside a profile, so copying or
+-- resetting a profile never carries it along). It works the same with AceDB
+-- and with the fallback store, because both expose SetProfile/GetProfiles.
+-- LibDualSpec is not used: it requires AceDB.
+local function SpecStore(create)
+    local rawDb = _G.MaxCameraDistanceDB
+    local characterKey = GetCurrentCharacterKey()
+    if type(rawDb) ~= "table" or not characterKey then return nil end
+    if type(rawDb.specProfiles) ~= "table" then
+        if not create then return nil end
+        rawDb.specProfiles = {}
+    end
+    local entry = rawDb.specProfiles[characterKey]
+    if type(entry) ~= "table" then
+        if not create then return nil end
+        entry = { enabled = false }
+        rawDb.specProfiles[characterKey] = entry
+    end
+    return entry
+end
+
+local function ProfileExists(name)
+    local db = Database.db
+    if not (db and type(name) == "string" and name ~= "") then return false end
+    for _, key in ipairs(db:GetProfiles()) do
+        if key == name then return true end
+    end
+    return false
+end
+
+function Database:IsSpecProfileEnabled()
+    local entry = SpecStore(false)
+    return entry and entry.enabled == true or false
+end
+
+function Database:SetSpecProfileEnabled(enabled)
+    local entry = SpecStore(true)
+    if not entry then return end
+    entry.enabled = enabled and true or false
+    if entry.enabled then self:ApplySpecProfile("enabled") end
+end
+
+function Database:GetSpecProfile(specIndex)
+    local entry = SpecStore(false)
+    local name = entry and entry[tonumber(specIndex) or 0]
+    return type(name) == "string" and name ~= "" and name or nil
+end
+
+-- name nil or "" clears the entry ("keep the current profile").
+function Database:SetSpecProfile(specIndex, name)
+    specIndex = tonumber(specIndex)
+    local entry = SpecStore(true)
+    if not (entry and specIndex and specIndex >= 1) then return end
+    entry[specIndex] = (type(name) == "string" and name ~= "") and name or nil
+    if entry.enabled and Compat.GetActiveSpecIndex and Compat.GetActiveSpecIndex() == specIndex then
+        self:ApplySpecProfile("mapping")
+    end
+end
+
+-- Drops entries that point at a profile which no longer exists.
+function Database:PruneSpecProfiles()
+    local rawDb = _G.MaxCameraDistanceDB
+    local all = type(rawDb) == "table" and rawDb.specProfiles
+    if type(all) ~= "table" or not self.db then return 0 end
+    local removed = 0
+    for _, entry in pairs(all) do
+        if type(entry) == "table" then
+            for key, name in pairs(entry) do
+                if type(key) == "number" and not ProfileExists(name) then
+                    entry[key] = nil
+                    removed = removed + 1
+                end
+            end
+        end
+    end
+    return removed
+end
+
+-- Switches to the profile mapped to the active spec. Returns "switched",
+-- "deferred" (in combat; PLAYER_REGEN_ENABLED retries), or nil when nothing
+-- had to change.
+function Database:ApplySpecProfile(reason)
+    self.pendingSpecProfile = nil
+    if not (self.db and self:IsSpecProfileEnabled()) then return nil end
+    local specIndex = Compat.GetActiveSpecIndex and Compat.GetActiveSpecIndex()
+    if not specIndex then return nil end
+    local name = self:GetSpecProfile(specIndex)
+    if not name then return nil end
+    if not ProfileExists(name) then
+        self:PruneSpecProfiles()
+        return nil
+    end
+    if self.db:GetCurrentProfile() == name then return nil end
+    local inCombat = type(InCombatLockdown) == "function" and InCombatLockdown()
+    if inCombat then
+        -- A profile switch reloads every camera setting; never mid-fight.
+        self.pendingSpecProfile = true
+        return "deferred"
+    end
+    self.db:SetProfile(name)
+    if ns.Functions and ns.Functions.SendMessage then
+        local text = ns.Locale and ns.Locale.Get and ns.Locale:Get("MSG_SPEC_PROFILE_SWITCHED")
+        if type(text) ~= "string" or not text:find("%s", 1, true) then text = 'Specialization changed: profile "%s".' end
+        ns.Functions:SendMessage(string.format(text, name))
+    end
+    return "switched", reason
+end
+
+function Database:OnCombatEnded()
+    if self.pendingSpecProfile then return self:ApplySpecProfile("combat_end") end
+    return nil
 end
 
 -- Called once at PLAYER_LOGIN, when every addon has finished loading. If AceDB

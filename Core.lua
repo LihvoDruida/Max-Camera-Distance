@@ -29,6 +29,8 @@ _G["BINDING_NAME_MAXCAMDIST_OPEN_CAMERA_SETTINGS"] = L["BINDING_OPEN_CAMERA_SETT
 _G["BINDING_NAME_MAXCAMDIST_PEEK"] = L["BINDING_PEEK"] or "Look out to max distance (hold)"
 _G["BINDING_NAME_MAXCAMDIST_TOGGLE_COMBAT_ZOOM"] = L["BINDING_TOGGLE_COMBAT_ZOOM"] or "Toggle combat zoom"
 _G["BINDING_NAME_MAXCAMDIST_TOGGLE_MOUNT_ZOOM"] = L["BINDING_TOGGLE_MOUNT_ZOOM"] or "Toggle mount zoom"
+_G["BINDING_NAME_MAXCAMDIST_NEXT_PRESET"] = L["BINDING_NEXT_PRESET"] or "Next distance preset"
+_G["BINDING_NAME_MAXCAMDIST_PREV_PRESET"] = L["BINDING_PREV_PRESET"] or "Previous distance preset"
 
 local USES_MODERN_API = Compat.USES_MODERN_API and true or false
 
@@ -524,6 +526,9 @@ eventHandlers.PLAYER_REGEN_ENABLED = function(event)
     -- managed CVar: doing so would briefly re-enable motion-sickness CVars while
     -- an in-combat shoulder mode is still transitioning out.
     SetPlayerCombatEvent(false)
+    if ns.Database and ns.Database.OnCombatEnded then
+        SafeCall(ns.Database.OnCombatEnded, "Database.OnCombatEnded", ns.Database)
+    end
     local guard = ns.CVarGuard or ns.CVarMonitor
     if guard and guard.Refresh then
         SafeCall(guard.Refresh, "CVarGuard.RefreshAfterCombat", guard, true)
@@ -683,9 +688,26 @@ eventHandlers.ZONE_CHANGED_NEW_AREA = ForceSmartUpdate
 -- poller catches the rest; without that option these events do nothing.
 local function OnSubZoneChanged(event)
     local db = ns.Database and ns.Database.db and ns.Database.db.profile
-    if db and db.indoorZoom then RequestSmartUpdate(event) end
+    if db and (db.indoorZoom or db.housingZoom) then RequestSmartUpdate(event) end
 end
 eventHandlers.ZONE_CHANGED = OnSubZoneChanged
+
+-- Cities and inns: IsResting() flips with this event, no poller needed.
+eventHandlers.PLAYER_UPDATE_RESTING = function(event)
+    local db = ns.Database and ns.Database.db and ns.Database.db.profile
+    if db and db.restingZoom then RequestSmartUpdate(event) end
+end
+
+-- Player housing (Retail/PTR; SafeRegisterEvent skips them elsewhere). The
+-- house interior itself is polled with the indoor watch; the plot events and
+-- the editor only make the reaction immediate.
+eventHandlers.HOUSE_PLOT_ENTERED = OnSubZoneChanged
+eventHandlers.HOUSE_PLOT_EXITED = OnSubZoneChanged
+eventHandlers.HOUSE_EDITOR_MODE_CHANGED = function()
+    if ns.Functions and ns.Functions.OnHouseEditorChanged then
+        SafeCall(ns.Functions.OnHouseEditorChanged, "OnHouseEditorChanged", ns.Functions)
+    end
+end
 
 -- NPC windows (merchant, quest giver, bank, mail...). The type filter lives in
 -- Functions so the same list drives the event and the tests.
@@ -701,6 +723,20 @@ eventHandlers.PLAYER_INTERACTION_MANAGER_FRAME_HIDE = function(event, interactio
 end
 eventHandlers.ZONE_CHANGED_INDOORS = OnSubZoneChanged
 eventHandlers.PLAYER_DIFFICULTY_CHANGED = ForceSmartUpdate
+
+-- Profile per specialization. Retail fires ACTIVE_PLAYER_SPECIALIZATION_CHANGED;
+-- Mists Classic and Forever may only fire the talent-group or unit event, so
+-- all three are handled. ApplySpecProfile does nothing when the profile is
+-- already the right one, so duplicates are harmless.
+local function OnSpecChanged(event, unit)
+    if unit ~= nil and unit ~= "player" then return end
+    if ns.Database and ns.Database.ApplySpecProfile then
+        SafeCall(ns.Database.ApplySpecProfile, "ApplySpecProfile", ns.Database, event)
+    end
+end
+eventHandlers.ACTIVE_PLAYER_SPECIALIZATION_CHANGED = OnSpecChanged
+eventHandlers.ACTIVE_TALENT_GROUP_CHANGED = OnSpecChanged
+eventHandlers.PLAYER_SPECIALIZATION_CHANGED = OnSpecChanged
 
 if USES_MODERN_API then
     eventHandlers.TRAIT_CONFIG_UPDATED = RequestSmartUpdate

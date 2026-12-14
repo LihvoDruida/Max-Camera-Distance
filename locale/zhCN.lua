@@ -399,7 +399,7 @@ L["MINIMAP_TOOLTIP_OPEN_SETTINGS"] = '点击打开设置'
 L["SETTINGS_APPLIED_FULL"] = "|cff00ff00已应用|r — 距离：%.1f |cff888888（过渡 %.2fs）|r"
 
 -- Runtime diagnostics and slash commands
-L["CMD_USAGE"] = '用法：/mcd config | autozoom | automount | peek | comfort | status | perf [reset] | deps | fastzoom | slowzoom | reset | debug on | debug off'
+L["CMD_USAGE"] = '用法：/mcd config | autozoom | automount | peek | preset [next|prev] | comfort | status | perf [reset] | deps | fastzoom | slowzoom | reset | debug on | debug off'
 L["STATUS_STATE_AFK"] = '暂离'
 L["STATUS_STATE_DRAGONRACE_FIRST_PERSON"] = '竞速第一人称'
 L["STATUS_STATE_NORMAL"] = '常规'
@@ -561,6 +561,32 @@ L["INTERACTION_ZOOM"] = "与 NPC 对话时拉近镜头"
 L["INTERACTION_ZOOM_DESC"] = "商人、任务、银行、邮箱、拍卖行等窗口打开时拉近镜头；关闭后恢复之前的缩放。战斗始终优先。需要开启战斗缩放或坐骑缩放。"
 L["INTERACTION_ZOOM_FACTOR"] = "NPC 交互距离"
 L["INTERACTION_ZOOM_FACTOR_DESC"] = "NPC 窗口打开时的镜头距离。"
+L["STATUS_STATE_HOUSING"] = "房屋"
+L["STATUS_STATE_RESTING"] = "城市 / 旅店"
+L["STATUS_RETURN_KIND_RESTING"] = "离开城市返回"
+L["RESTING_HEADER"] = "城市与旅店"
+L["RESTING_ZOOM"] = "城市使用单独距离"
+L["RESTING_ZOOM_DESC"] = "非战斗时，在城市、旅店和其他休息区域使用单独的距离。城市内的建筑仍使用室内距离。需要开启战斗缩放或坐骑缩放。"
+L["RESTING_ZOOM_FACTOR"] = "城市距离"
+L["RESTING_ZOOM_FACTOR_DESC"] = "非战斗时在城市和其他休息区域的镜头距离。"
+L["RESTING_RETURN_DELAY"] = "离开城市返回延迟"
+L["RESTING_RETURN_DELAY_DESC"] = "离开休息区域后返回常规距离前的延迟，避免镜头在边界处跳动。"
+L["HOUSING_HEADER"] = "住宅"
+L["HOUSING_ZOOM"] = "房屋内使用单独距离"
+L["HOUSING_ZOOM_DESC"] = "在房屋内（自己的或拜访的）使用单独的距离。房屋编辑器打开时由游戏控制镜头，智能缩放暂停。需要开启战斗缩放或坐骑缩放。"
+L["HOUSING_ZOOM_FACTOR"] = "房屋内距离"
+L["HOUSING_ZOOM_FACTOR_DESC"] = "非战斗时房屋内的镜头距离。"
+L["BINDING_NEXT_PRESET"] = "下一个距离预设"
+L["BINDING_PREV_PRESET"] = "上一个距离预设"
+L["MSG_PRESET_USAGE"] = "用法：/mcd preset [next|prev|close|balanced|far|max|default|manual]"
+L["MSG_PRESET_UNAVAILABLE"] = "当前情境没有距离预设（室内、房屋、城市、NPC、暂离）。"
+L["MSG_PRESET_CHANGED"] = "%s 预设：%s"
+L["MSG_SPEC_PROFILE_SWITCHED"] = "专精已切换：配置文件“%s”。"
+L["SPEC_PROFILE_HEADER"] = "按专精切换配置文件"
+L["SPEC_PROFILE_ENABLE"] = "随专精切换配置文件"
+L["SPEC_PROFILE_ENABLE_DESC"] = "切换专精时，启用下方为该专精选择的配置文件。此选择仅对当前角色保存。战斗中将等到战斗结束后再切换。"
+L["SPEC_PROFILE_SELECT_DESC"] = "此专精使用的配置文件。"
+L["SPEC_PROFILE_NONE"] = "保持当前配置文件"
 
 -- Native settings window
 L["UI_OVERVIEW"] = "概览"
