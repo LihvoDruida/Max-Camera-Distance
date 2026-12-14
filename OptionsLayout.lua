@@ -66,11 +66,12 @@ function Layout:Apply(options)
     move(presets, mounts, { "mountZoomPreset", "mountZoomPresetInfo" }, 5)
     move(combat, mounts, { "mountZoomFactor", "dismountDelay" }, 7)
     move(combat, mounts, { "mountZoomOnTaxi", "mountZoomInVehicle" }, 9)
-    -- Indoors is a place, not a mount or an activity: its own short page keeps
-    -- the activity page under the 20-control limit.
-    local indoor = page("indoorSettings", "INDOOR_HEADER", 5.5)
+    -- Places and NPC windows are neither mounts nor combat activities: their
+    -- own short page keeps the activity page under the 20-control limit.
+    local indoor = page("indoorSettings", "UI_PLACES_PAGE", 5.5)
     move(combat, indoor, { "indoorHeader", "indoorZoom", "indoorZoomFactor",
-        "indoorZoomInInstances", "indoorReturnDelay" }, 1)
+        "indoorZoomInInstances", "indoorReturnDelay",
+        "interactionHeader", "interactionZoom", "interactionZoomFactor" }, 1)
     combat.zoomRestoreSetting.order, combat.respectManualStateZoom.order = 15, 16
     if combat.smartZoomLimitsMaxDistance then combat.smartZoomLimitsMaxDistance.order = 17 end
     combat.zoomRestoreSetting.sorting = { "never", "adaptive", "always" }
@@ -182,7 +183,6 @@ function Layout:Apply(options)
         { "activitySettings", "smartSettings", "autoCombatZoom", true },
         { "pvpActivitySettings", "smartSettings", "autoCombatZoom", true },
         { "mountSettings", "mountSettings", "autoMountZoom", true },
-        { "indoorSettings", "indoorSettings", "indoorZoom", false },
         { "afkSettings", "afkSettings", "enableAFK", true },
     }) do
         local target, master = root[entry[1]], masterOf(entry[2], entry[3])
