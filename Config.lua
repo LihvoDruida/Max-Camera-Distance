@@ -469,6 +469,7 @@ local function StateText(value)
     if value == "dragonrace_first_person" then return L["STATUS_STATE_DRAGONRACE_FIRST_PERSON"] or "Dragon Race First Person" end
     if value == "combat" then return L["STATUS_STATE_COMBAT"] or "Combat" end
     if value == "mount" then return L["STATUS_STATE_MOUNT"] or "Mount" end
+    if value == "indoor" then return L["STATUS_STATE_INDOOR"] or "Indoors" end
     if value == "normal" then return L["STATUS_STATE_NORMAL"] or "Normal" end
     if value == "manual" then return L["STATUS_STATE_MANUAL"] or "Manual" end
     return L["STATUS_STATE_NONE"] or "None"
@@ -504,7 +505,9 @@ local function PendingReturnText(snapshot)
     end
 
     local contextText = snapshot.pendingReturnContext and ContextText(snapshot.pendingReturnContext) or (L["STATUS_STATE_NONE"] or "None")
-    local delayText = snapshot.pendingReturnKind == "mount" and (L["STATUS_RETURN_KIND_MOUNT"] or "Mount Return") or (L["STATUS_RETURN_KIND_COMBAT"] or "Combat Return")
+    local delayText = (snapshot.pendingReturnKind == "mount" and (L["STATUS_RETURN_KIND_MOUNT"] or "Mount Return"))
+        or (snapshot.pendingReturnKind == "indoor" and (L["STATUS_RETURN_KIND_INDOOR"] or "Indoor Return"))
+        or (L["STATUS_RETURN_KIND_COMBAT"] or "Combat Return")
     return string.format(
         L["STATUS_PENDING_RETURN_ACTIVE"] or "%s: %s, %.1fs remaining (total %.1fs).",
         delayText,
@@ -1588,6 +1591,71 @@ function Config:SetupOptions()
                         set = function(_, val) SetOption("mountZoomFactor", val) end,
                         order = 62,
                         disabled = function() return not GetOption("autoMountZoom") or IsManualControlLocked("mountZoomFactor") end
+                    },
+                    mountZoomOnTaxi = {
+                        type = "toggle",
+                        name = L["MOUNT_ZOOM_ON_TAXI"] or "Use Mount Distance on Flight Paths",
+                        desc = L["MOUNT_ZOOM_ON_TAXI_DESC"] or "Zoom to the mount distance while you ride a flight path, and return after landing.",
+                        get = function() return GetOption("mountZoomOnTaxi") end,
+                        set = function(_, val) SetOption("mountZoomOnTaxi", val) end,
+                        order = 62.1,
+                        disabled = function() return not GetOption("autoMountZoom") end,
+                        width = "full",
+                    },
+                    mountZoomInVehicle = {
+                        type = "toggle",
+                        name = L["MOUNT_ZOOM_IN_VEHICLE"] or "Use Mount Distance in Vehicles",
+                        desc = L["MOUNT_ZOOM_IN_VEHICLE_DESC"] or "Zoom to the mount distance while you control or ride a vehicle. Some vehicles set their own camera; the game's camera wins there.",
+                        get = function() return GetOption("mountZoomInVehicle") end,
+                        set = function(_, val) SetOption("mountZoomInVehicle", val) end,
+                        order = 62.2,
+                        disabled = function() return not GetOption("autoMountZoom") end,
+                        width = "full",
+                    },
+                    indoorHeader = { type = "header", name = L["INDOOR_HEADER"] or "Indoors", order = 66 },
+                    indoorZoom = {
+                        type = "toggle",
+                        name = L["INDOOR_ZOOM"] or "Use a Separate Indoor Distance",
+                        desc = L["INDOOR_ZOOM_DESC"] or "Outside combat, move the camera closer in caves and buildings so it stops bumping into walls. Needs Combat Zoom or Mount Zoom to be on.",
+                        get = function() return GetOption("indoorZoom") end,
+                        set = function(_, val) SetOption("indoorZoom", val) end,
+                        order = 66.1,
+                        disabled = function() return not (GetOption("autoCombatZoom") or GetOption("autoMountZoom")) end,
+                        width = "full",
+                    },
+                    indoorZoomFactor = {
+                        type = "range",
+                        name = (L["INDOOR_ZOOM_FACTOR"] or "Indoor Distance") .. " (" .. L["UI_YARDS"] .. ")",
+                        desc = L["INDOOR_ZOOM_FACTOR_DESC"] or "Camera distance used indoors outside combat.",
+                        min = 1.0,
+                        max = maxDistance,
+                        step = 1.0,
+                        get = function() return GetOption("indoorZoomFactor") end,
+                        set = function(_, val) SetOption("indoorZoomFactor", val) end,
+                        order = 66.2,
+                        disabled = function() return not GetOption("indoorZoom") end,
+                    },
+                    indoorZoomInInstances = {
+                        type = "toggle",
+                        name = L["INDOOR_ZOOM_IN_INSTANCES"] or "Also Inside Dungeons and Raids",
+                        desc = L["INDOOR_ZOOM_IN_INSTANCES_DESC"] or "Off: only the open world uses the indoor distance. On: indoor parts of instances use it too, between pulls.",
+                        get = function() return GetOption("indoorZoomInInstances") end,
+                        set = function(_, val) SetOption("indoorZoomInInstances", val) end,
+                        order = 66.3,
+                        disabled = function() return not GetOption("indoorZoom") end,
+                        width = "full",
+                    },
+                    indoorReturnDelay = {
+                        type = "range",
+                        name = L["INDOOR_RETURN_DELAY"] or "Indoor Return Delay",
+                        desc = L["INDOOR_RETURN_DELAY_DESC"] or "Delay before returning to Normal after you step outside. Prevents the camera from pumping when you walk along a doorway.",
+                        min = 0,
+                        max = 10,
+                        step = 0.1,
+                        get = function() return GetOption("indoorReturnDelay") end,
+                        set = function(_, val) SetOption("indoorReturnDelay", val) end,
+                        order = 66.4,
+                        disabled = function() return not GetOption("indoorZoom") end,
                     },
                     zoomRestoreSetting = {
                         type = "select",

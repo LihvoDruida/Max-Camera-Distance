@@ -14,6 +14,7 @@ Controller.STATES = Controller.STATES or {
     DRAGON_RACE_FIRST_PERSON = "dragonrace_first_person",
     COMBAT = "combat",
     MOUNT = "mount",
+    INDOOR = "indoor",
     NORMAL = "normal",
     MANUAL = "manual",
 }
@@ -23,6 +24,7 @@ Controller.priority = Controller.priority or {
     dragonrace_first_person = 90,
     combat = 80,
     mount = 70,
+    indoor = 20,
     normal = 10,
     manual = 0,
 }

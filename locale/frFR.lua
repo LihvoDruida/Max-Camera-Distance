@@ -353,7 +353,7 @@ L["MINIMAP_TOOLTIP_OPEN_SETTINGS"] = 'Cliquez pour ouvrir les paramètres'
 L["SETTINGS_APPLIED_FULL"] = "|cff00ff00Appliqué|r — distance : %.1f |cff888888(transition %.2fs)|r"
 
 -- Runtime diagnostics and slash commands
-L["CMD_USAGE"] = 'Utilisation : /mcd config | autozoom | automount | status | perf [reset] | deps | fastzoom | slowzoom | reset | debug on | debug off'
+L["CMD_USAGE"] = 'Utilisation : /mcd config | autozoom | automount | peek | status | perf [reset] | deps | fastzoom | slowzoom | reset | debug on | debug off'
 L["STATUS_STATE_AFK"] = 'ABS'
 L["STATUS_STATE_DRAGONRACE_FIRST_PERSON"] = 'Course draconique première personne'
 L["STATUS_STATE_NORMAL"] = 'Normal'
@@ -483,6 +483,24 @@ L["BINDING_TOGGLE_SHOULDER"] = "Basculer la caméra d'épaule pour l'état actue
 L["BINDING_SWAP_SHOULDER"] = "Changer de côté d'épaule"
 L["BINDING_CENTER_SHOULDER"] = "Centrer la caméra d'épaule"
 L["BINDING_OPEN_CAMERA_SETTINGS"] = "Ouvrir les réglages de caméra"
+L["BINDING_PEEK"] = "Regarder à distance maximale (maintenir)"
+L["BINDING_TOGGLE_COMBAT_ZOOM"] = "Activer/désactiver le zoom de combat"
+L["BINDING_TOGGLE_MOUNT_ZOOM"] = "Activer/désactiver le zoom en monture"
+L["STATUS_STATE_INDOOR"] = "Intérieur"
+L["STATUS_RETURN_KIND_INDOOR"] = "Retour après l'intérieur"
+L["MOUNT_ZOOM_ON_TAXI"] = "Distance de monture en trajet aérien"
+L["MOUNT_ZOOM_ON_TAXI_DESC"] = "Passe à la distance de monture pendant un trajet aérien, puis revient après l'atterrissage."
+L["MOUNT_ZOOM_IN_VEHICLE"] = "Distance de monture en véhicule"
+L["MOUNT_ZOOM_IN_VEHICLE_DESC"] = "Passe à la distance de monture lorsque vous contrôlez ou occupez un véhicule. Certains véhicules imposent leur propre caméra ; celle du jeu l'emporte alors."
+L["INDOOR_HEADER"] = "Intérieur"
+L["INDOOR_ZOOM"] = "Distance distincte en intérieur"
+L["INDOOR_ZOOM_DESC"] = "Hors combat, rapproche la caméra dans les grottes et bâtiments pour qu'elle ne heurte plus les murs. Nécessite le zoom de combat ou le zoom en monture."
+L["INDOOR_ZOOM_FACTOR"] = "Distance en intérieur"
+L["INDOOR_ZOOM_FACTOR_DESC"] = "Distance de caméra utilisée en intérieur hors combat."
+L["INDOOR_ZOOM_IN_INSTANCES"] = "Aussi dans les donjons et raids"
+L["INDOOR_ZOOM_IN_INSTANCES_DESC"] = "Désactivé : seul le monde ouvert utilise la distance en intérieur. Activé : les zones intérieures des instances aussi, entre les pulls."
+L["INDOOR_RETURN_DELAY"] = "Délai de retour (intérieur)"
+L["INDOOR_RETURN_DELAY_DESC"] = "Délai avant de revenir à la distance normale après être sorti. Évite que la caméra fasse des allers-retours sur un seuil de porte."
 
 L["UI_ACTIVITY_PRESET"] = "Préréglage de distance"
 L["UI_RETURN_DELAY"] = "Délai de retour (secondes)"
