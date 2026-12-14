@@ -273,6 +273,215 @@ Scenario("instances and zones", function(sim, label)
     SettledInvariants(sim, label)
 end)
 
+-- =====================================================================
+-- Camera state transitions: Normal Distance <-> every module, chains, timing
+-- =====================================================================
+local TD = { normal = 15, combat = 30, mount = 35, interaction = 8, indoor = 12, city = 20, house = 10, taxi = 35 }
+local TSTATES = {
+    combat = { on = function(s) s:EnterCombat() end, off = function(s) s:LeaveCombat() end },
+    mount = { on = function(s) s:Mount(1) end, off = function(s) s:Dismount() end },
+    interaction = { on = function(s) s:OpenInteraction(5) end, off = function(s) s:CloseInteraction(5) end },
+    indoor = { on = function(s) s:SetIndoors(true) end, off = function(s) s:SetIndoors(false) end },
+    city = { on = function(s) s:SetResting(true) end, off = function(s) s:SetResting(false) end },
+    taxi = { on = function(s) s.world.taxi = true; s:Fire("PLAYER_CONTROL_LOST") end,
+        off = function(s) s.world.taxi = false; s:Fire("PLAYER_CONTROL_GAINED") end },
+    house = { housing = true, on = function(s) s.world.insideHouse = true end, off = function(s) s.world.insideHouse = false end },
+}
+local TORDER = { "combat", "mount", "interaction", "indoor", "city", "taxi", "house" }
+local TPRIORITY = { combat = 6, interaction = 5, mount = 4, taxi = 4, house = 3, indoor = 2, city = 1 }
+
+local function TransitionSim(fl, mode, extra)
+    local sim = NewSim(fl, { cvarDelivery = mode, restricted = Emu.FLAVORS[fl].modern })
+    local o = { maxZoomFactor = sim.maxYards, autoCombatZoom = true, autoMountZoom = true, combatMinZoom = TD.normal,
+        ctxSlider_world = TD.combat, mountZoomFactor = TD.mount, interactionZoom = true, interactionZoomFactor = TD.interaction,
+        indoorZoom = true, indoorZoomFactor = TD.indoor, cityZoom = true, cityZoomFactor = TD.city, houseZoom = true,
+        houseZoomFactor = TD.house, mountZoomOnTaxi = true }
+    for k, v in pairs(extra or {}) do o[k] = v end
+    for k, v in pairs(o) do sim:SetOption(k, v) end
+    sim:Advance(10)
+    -- A frame in which the camera moves faster than the client can (50 yd/s)
+    -- is a snap: a cap cut the zoom instead of the camera travelling.
+    sim.snaps = {}
+    local last = sim:Zoom()
+    sim.onStep = function(s, dt)
+        local z = s:Zoom()
+        if math.abs(z - last) > 50 * dt + 0.05 and not s.wheeling then
+            s.snaps[#s.snaps + 1] = ("%.1f->%.1f"):format(last, z)
+        end
+        last = z
+    end
+    local wheel = sim.Wheel
+    sim.Wheel = function(s, n) s.wheeling = true; wheel(s, n); s:Advance(1); s.wheeling = false end
+    return sim
+end
+
+local function TransitionClean(sim, label)
+    Check(#sim.snaps == 0, label .. ": camera travels, never snaps", table.concat(sim.snaps, " ", 1, math.min(3, #sim.snaps)))
+    Check(sim:Zoom() <= sim:CapYards() + 0.01, label .. ": zoom within cap", ("zoom=%.2f cap=%.2f"):format(sim:Zoom(), sim:CapYards()))
+    Check(near(sim:GetCVarNumber("cameraZoomSpeed"), 20, 0.01), label .. ": cameraZoomSpeed restored")
+    CheckClean(sim, label)
+end
+
+-- Each case returns the expected final zoom (or nil to skip that check).
+local TCASES = {
+    { "fast combat toggles", function(s)
+        for _ = 1, 6 do s:EnterCombat(); s:Advance(0.15); s:LeaveCombat(); s:Advance(0.15) end
+        s:Advance(8); return TD.normal end },
+    { "combat starts while the camera still moves to Normal", function(s)
+        -- A mount distance closer than Normal: the halfway point of the
+        -- dismount move is below Normal and used to be restored after combat.
+        s:SetOption("mountZoomFactor", 8); s:SetOption("zoomTransition", 1)
+        s:Mount(1); s:Advance(4); s:Dismount(); s:Advance(0.2); s:EnterCombat(); s:Advance(4)
+        s:LeaveCombat(); s:Advance(8); return TD.normal end },
+    { "combat return interrupted by mounting", function(s)
+        s:EnterCombat(); s:Advance(3); s:LeaveCombat(); s:Advance(0.1); s:Mount(1); s:Advance(4)
+        s:Dismount(); s:Advance(8); return TD.normal end },
+    { "wheel in combat is kept until combat ends", function(s)
+        s:EnterCombat(); s:Advance(3); s:Wheel(-8); local z = s:Zoom()
+        s:Fire("UNIT_AURA", "player"); s:Advance(2)
+        Check(near(s:Zoom(), z, 0.6), "wheel zoom in combat survives routine updates", ("%.2f vs %.2f"):format(s:Zoom(), z))
+        s:LeaveCombat(); s:Advance(8); return TD.normal end },
+    { "adaptive restore of the player's Normal zoom", function(s)
+        s:Wheel(-6); local z = s:Zoom(); s:EnterCombat(); s:Advance(3); s:LeaveCombat(); s:Advance(8); return z end },
+    { "restore never", function(s)
+        s:SetOption("zoomRestoreSetting", "never"); s:Wheel(-6); s:EnterCombat(); s:Advance(3); s:LeaveCombat(); s:Advance(8)
+        return TD.normal end },
+    { "restore always (also first person)", function(s)
+        s:SetOption("zoomRestoreSetting", "always"); s:Wheel(-20); local z = s:Zoom()
+        s:Mount(1); s:Advance(3); s:Dismount(); s:Advance(3); s:EnterCombat(); s:Advance(3); s:LeaveCombat(); s:Advance(8)
+        return z end },
+    { "chain Normal -> mount -> combat -> dismount -> Normal", function(s)
+        s:Wheel(-6); local z = s:Zoom(); s:Mount(1); s:Advance(3); s:EnterCombat(); s:Advance(3); s:Dismount(); s:Advance(1)
+        s:LeaveCombat(); s:Advance(8); return z end },
+    { "Normal Distance changed during combat", function(s)
+        s:EnterCombat(); s:Advance(3); s:SetOption("combatMinZoom", 22); s:Advance(2); s:LeaveCombat(); s:Advance(8); return 22 end },
+    { "Normal Distance changed while mounted", function(s)
+        s:Mount(1); s:Advance(3); s:SetOption("combatMinZoom", 22); s:Advance(2); s:Dismount(); s:Advance(8); return 22 end },
+    { "Normal Distance changed in Normal", function(s) s:SetOption("combatMinZoom", 22); s:Advance(3); return 22 end },
+    { "combat distance changed during combat", function(s)
+        s:EnterCombat(); s:Advance(3); s:SetOption("ctxSlider_world", 25); s:Advance(3)
+        Check(near(s:Zoom(), 25, 0.6), "new combat distance applies at once", ("%.2f"):format(s:Zoom()))
+        s:LeaveCombat(); s:Advance(8); return TD.normal end },
+    { "mount distance changed in combat on a mount", function(s)
+        s:Mount(1); s:Advance(3); s:EnterCombat(); s:Advance(3); s:SetOption("mountZoomFactor", 25); s:Advance(1)
+        s:LeaveCombat(); s:Advance(8); return 25 end },
+    { "player zooms during the combat return delay", function(s)
+        s:SetOption("ctxDelay_world", 2); s:EnterCombat(); s:Advance(3); s:LeaveCombat(); s:Advance(0.5)
+        s:Wheel(-4); local z = s:Zoom(); s:Advance(6)
+        -- With "Limit Max Distance" the cap is part of the state and still moves.
+        if s:Profile().smartZoomLimitsMaxDistance then return TD.normal end
+        return z end },
+    { "peek in Normal", function(s)
+        s:Wheel(-6); local z = s:Zoom(); s:Binding("MAXCAMDIST_PEEK", "down"); s:Advance(3)
+        s:Binding("MAXCAMDIST_PEEK", "up"); s:Advance(6); return z end },
+    { "peek held across the end of combat", function(s)
+        s:EnterCombat(); s:Advance(3); s:Binding("MAXCAMDIST_PEEK", "down"); s:Advance(1); s:LeaveCombat(); s:Advance(2)
+        s:Binding("MAXCAMDIST_PEEK", "up"); s:Advance(8); return TD.normal end },
+    { "peek during the combat return delay", function(s)
+        s:SetOption("ctxDelay_world", 2); s:EnterCombat(); s:Advance(3); s:LeaveCombat(); s:Advance(0.5)
+        s:Binding("MAXCAMDIST_PEEK", "down"); s:Advance(3); s:Binding("MAXCAMDIST_PEEK", "up"); s:Advance(6); return TD.normal end },
+    { "AFK in Normal returns to the player's zoom", function(s)
+        s:SetOption("enableAFK", true); s:Wheel(-6); local z = s:Zoom(); s:SetAFK(true); s:Advance(8); s:SetAFK(false)
+        s:Advance(6); return z end },
+    { "AFK interrupted by combat", function(s)
+        s:SetOption("enableAFK", true); s:SetAFK(true); s:Advance(8); s:EnterCombat(); s:Advance(3)
+        Check(near(s:Zoom(), TD.combat, 0.6), "combat distance after AFK", ("%.2f"):format(s:Zoom()))
+        s:LeaveCombat(); s:SetAFK(false); s:Advance(8); return TD.normal end },
+    { "indoor doorway hysteresis", function(s)
+        s:SetIndoors(true); s:Advance(3); s:SetIndoors(false); s:Advance(0.5); s:SetIndoors(true); s:Advance(3)
+        s:SetIndoors(false); s:Advance(6); return TD.normal end },
+    { "loading screen during the combat return", function(s)
+        s:EnterCombat(); s:Advance(3); s:LeaveCombat(); s:Advance(0.1); s:EnterInstance("party", 1); s:Advance(4)
+        s:LeaveInstance(); s:Advance(8); return TD.normal end },
+    { "death in combat", function(s)
+        s:EnterCombat(); s:Advance(3); s.world.dead = true; s:Fire("PLAYER_DEAD"); s:LeaveCombat(); s:Advance(4)
+        s.world.dead = false; s:Fire("PLAYER_ALIVE"); s:Advance(8); return TD.normal end },
+    { "Smart Zoom off keeps the camera, cap = Max Distance", function(s)
+        s:SetOption("autoCombatZoom", false); s:SetOption("autoMountZoom", false); s:Advance(3)
+        Check(near(s:CapYards(), s.maxYards, 0.2), "manual mode cap", tostring(s:CapYards())); return TD.normal end },
+    { "Smart Zoom back on returns to Normal", function(s)
+        s:SetOption("autoCombatZoom", false); s:SetOption("autoMountZoom", false); s:Advance(2); s:Wheel(8)
+        s:SetOption("autoCombatZoom", true); s:Advance(4); return TD.normal end },
+    { "/mcd automount off while mounted", function(s)
+        s:Mount(1); s:Advance(3); s:Slash("automount off"); s:Advance(4); return TD.normal end },
+    { "vehicle uses the mount distance", function(s)
+        s:SetOption("mountZoomInVehicle", true); s.world.vehicle = true; s:Fire("UNIT_ENTERED_VEHICLE", "player"); s:Advance(4)
+        Check(near(s:Zoom(), TD.mount, 0.6), "vehicle distance", ("%.2f"):format(s:Zoom()))
+        s.world.vehicle = false; s:Fire("UNIT_EXITED_VEHICLE", "player"); s:Advance(6); return TD.normal end },
+    { "boss encounter in a raid group", function(s)
+        s:SetOption("ctxSlider_raid", 33); s:Raid(10); s:EnterInstance("raid", 16); s:Advance(3)
+        s.world.encounter = true; s:Fire("ENCOUNTER_START", 1, "Boss", 16, 10); s:Advance(3)
+        Check(near(s:Zoom(), 33, 0.6), "raid encounter distance", ("%.2f"):format(s:Zoom()))
+        s.world.encounter = false; s:Fire("ENCOUNTER_END", 1, "Boss", 16, 10, 1); s:Advance(8); return TD.normal end },
+    { "shoulder ActionCam through transitions", function(s)
+        s:SetOption("enableShoulderOutOfCombat", true); s:SetOption("enableShoulderInCombat", true)
+        s:Mount(1); s:Advance(3); s:Dismount(); s:Advance(3); s:EnterCombat(); s:Advance(3); s:LeaveCombat(); s:Advance(6)
+        return TD.normal end },
+}
+local TVARIANTS = {
+    { name = "default", o = {} },
+    { name = "limit-max", o = { smartZoomLimitsMaxDistance = true } },
+    { name = "reactive", o = { reactiveZoom = true } },
+    { name = "slow-2s", o = { zoomTransition = 2 } },
+    { name = "dismount-delay", o = { dismountDelay = 1 } },
+}
+
+local function RunTransitions()
+    Suite("transitions", "Переходи камери: Звичайна дистанція ↔ кожен модуль, ланцюжки, затримки, ручний зум")
+    local flavors = opts.quick and { "retail", "era" } or { "retail", "era", "titan", "forever" }
+    for _, fl in ipairs(flavors) do
+        local housing = Emu.FLAVORS[fl].modern and not Emu.FLAVORS[fl].forever
+        for _, mode in ipairs(DELIVERY) do
+            -- 1) Normal <-> each state, and every pair of states
+            for _, a in ipairs(TORDER) do
+                if not TSTATES[a].housing or housing then
+                    local label = ("[%s] %s/%s"):format(a, fl, mode)
+                    local sim = TransitionSim(fl, mode)
+                    Check(near(sim:Zoom(), TD.normal, 0.6), label .. ": starts at Normal", ("%.2f"):format(sim:Zoom()))
+                    TSTATES[a].on(sim); sim:Advance(4)
+                    Check(near(sim:Zoom(), TD[a], 0.6), label .. ": Normal -> " .. a, ("%.2f"):format(sim:Zoom()))
+                    TSTATES[a].off(sim); sim:Advance(6)
+                    Check(near(sim:Zoom(), TD.normal, 0.6), label .. ": " .. a .. " -> Normal", ("%.2f"):format(sim:Zoom()))
+                    sim:Wheel(-5); local z = sim:Zoom()
+                    TSTATES[a].on(sim); sim:Advance(4); TSTATES[a].off(sim); sim:Advance(6)
+                    Check(near(sim:Zoom(), z, 0.6), label .. ": returns to the player's Normal zoom", ("%.2f vs %.2f"):format(sim:Zoom(), z))
+                    TransitionClean(sim, label)
+                    for _, b in ipairs(TORDER) do
+                        if b ~= a and (not TSTATES[b].housing or housing)
+                            and not ((a == "taxi" and b == "mount") or (a == "mount" and b == "taxi")) then
+                            local l2 = ("[%s+%s] %s/%s"):format(a, b, fl, mode)
+                            local s2 = TransitionSim(fl, mode)
+                            TSTATES[a].on(s2); s2:Advance(4); TSTATES[b].on(s2); s2:Advance(6)
+                            local top = TPRIORITY[b] > TPRIORITY[a] and b or a
+                            Check(near(s2:Zoom(), TD[top], 0.6), l2 .. ": higher priority wins (" .. top .. ")", ("%.2f"):format(s2:Zoom()))
+                            TSTATES[b].off(s2); s2:Advance(6)
+                            Check(near(s2:Zoom(), TD[a], 0.6), l2 .. ": back to " .. a, ("%.2f"):format(s2:Zoom()))
+                            TSTATES[a].off(s2); s2:Advance(6)
+                            Check(near(s2:Zoom(), TD.normal, 0.6), l2 .. ": back to Normal", ("%.2f"):format(s2:Zoom()))
+                            TransitionClean(s2, l2)
+                        end
+                    end
+                end
+            end
+            -- 2) timing, manual zoom, restore modes, other modules
+            for _, v in ipairs(TVARIANTS) do
+                for _, c in ipairs(TCASES) do
+                    local label = ("[%s] %s/%s/%s"):format(c[1], fl, mode, v.name)
+                    local ok, err = pcall(function()
+                        local sim = TransitionSim(fl, mode, v.o)
+                        local want = c[2](sim)
+                        if want then
+                            Check(near(sim:Zoom(), want, 0.6), label .. ": final distance", ("zoom=%.2f want=%.2f"):format(sim:Zoom(), want))
+                        end
+                        TransitionClean(sim, label)
+                    end)
+                    Check(ok, label .. ": case ran to completion", err)
+                end
+            end
+        end
+    end
+end
+
 -- NPC windows: the client closes them on its own and the HIDE event can be
 -- lost, carry another type, or a nil/secret payload. The camera must come back
 -- and later states (mount, combat return) must keep working.
@@ -741,7 +950,7 @@ end
 local started = os.clock()
 local plan = {
     { "static", RunStatic }, { "load", RunLoad }, { "scenarios", RunScenarios },
-    { "interactions", RunInteractions }, { "fuzz", RunFuzz },
+    { "interactions", RunInteractions }, { "transitions", RunTransitions }, { "fuzz", RunFuzz },
 }
 for _, step in ipairs(plan) do
     if not opts.only or opts.only == step[1] then
