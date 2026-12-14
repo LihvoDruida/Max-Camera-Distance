@@ -20,3 +20,10 @@ jobs:
 
       - name: Compare recorded clients with live versions
         run: python3 tools/check_official_clients.py
+
+      # Blizzard's generated API docs per client (Gethe/wow-ui-source mirror).
+      # Fails when the addon calls an API or registers an event that no
+      # official client documents, and lists used APIs that change on the PTR.
+      - name: Check API usage against every client's API documentation
+        if: always()
+        run: python3 tools/check_api_usage.py

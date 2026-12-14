@@ -666,8 +666,9 @@ eventHandlers.UNIT_FLAGS = function(event, unit)
 end
 
 eventHandlers.GROUP_ROSTER_UPDATE = RequestSmartUpdate
--- Pre-MoP rosters use separate party/raid notifications.
-eventHandlers.PARTY_MEMBERS_CHANGED = RequestSmartUpdate
+-- PARTY_MEMBERS_CHANGED is gone from every supported client (they all fire
+-- GROUP_ROSTER_UPDATE); registering it only produced a swallowed error.
+-- RAID_ROSTER_UPDATE is still documented on all of them.
 eventHandlers.RAID_ROSTER_UPDATE = RequestSmartUpdate
 eventHandlers.ENCOUNTER_START = ForceSmartUpdate
 eventHandlers.ENCOUNTER_END = ForceSmartUpdate

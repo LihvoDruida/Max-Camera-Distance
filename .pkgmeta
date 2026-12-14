@@ -20,6 +20,7 @@ ignore:
   - tools
   - tests
   - check_all.sh
+  - .api-cache
   - .DS_Store
   - luac.out
   - texluac.out
