@@ -4000,28 +4000,151 @@ function Functions:IsZoomInteractionType(interactionType)
     return false
 end
 
+-- The SHOW/HIDE events alone cannot be trusted to describe what is open: the
+-- client closes NPC windows by itself (walking away, mounting, dying, combat,
+-- another window taking over, gossip handing over to the quest frame) and the
+-- matching HIDE can be lost, carry a different type (bank family) or arrive
+-- with a nil/secret payload. Every such case used to leave the type in the
+-- open set for good: the camera stayed at the interaction distance and mount
+-- zoom and the post-combat return never applied again until a loading screen.
+-- The open set is therefore re-checked against the client itself.
+Functions.INTERACTION_POLL_SECONDS = 0.5
+Functions.INTERACTION_FAMILIES = { [8] = "bank", [67] = "bank", [68] = "bank" }
+
+-- true/false when the client can tell, nil when it cannot.
+function Functions:QueryInteractionOpen(value)
+    local manager = _G.C_PlayerInteractionManager
+    local query = manager and manager.IsInteractingWithNpcOfType
+    if type(query) == "function" then
+        local ok, result = pcall(query, value)
+        if ok and not (Compat.IsSecret and Compat.IsSecret(result)) and type(result) == "boolean" then
+            return result
+        end
+    end
+    -- Without the manager API: NPC dialogues keep the "npc" unit alive. The
+    -- mailbox is an object, so it is checked through its frame.
+    if value == 17 then
+        local mail = _G.MailFrame
+        if mail and type(mail.IsShown) == "function" then
+            local ok, shown = pcall(mail.IsShown, mail)
+            if ok and type(shown) == "boolean" then return shown end
+        end
+        return nil
+    end
+    if type(UnitExists) == "function" then
+        local ok, exists = pcall(UnitExists, "npc")
+        if ok and not (Compat.IsSecret and Compat.IsSecret(exists)) and exists ~= nil then
+            return exists and true or false
+        end
+    end
+    return nil
+end
+
+-- Drops every type the client no longer reports as open. Returns true when
+-- the set changed. `notify` requests a Smart Zoom update for the change.
+function Functions:ValidateInteractions(notify)
+    local open = self._interactionOpen
+    if next(open) == nil then return false end
+    self._interactionCheckedAt = GetTime and GetTime() or 0
+    local changed = false
+    for value in pairs(open) do
+        if self:QueryInteractionOpen(value) == false then
+            open[value] = nil
+            changed = true
+        end
+    end
+    if changed and notify then self:RequestUpdate("combat-only") end
+    if next(open) == nil then self._interactionWatchToken = (self._interactionWatchToken or 0) + 1 end
+    return changed
+end
+
+-- Low-frequency watchdog, only while something is open (no idle cost).
+function Functions:EnsureInteractionWatch()
+    if next(self._interactionOpen) == nil or self._interactionWatchRunning then return end
+    if not (C_Timer and C_Timer.After) then return end
+    self._interactionWatchRunning = true
+    local token = (self._interactionWatchToken or 0) + 1
+    self._interactionWatchToken = token
+    local function tick()
+        if self._interactionWatchToken ~= token or next(self._interactionOpen) == nil then
+            self._interactionWatchRunning = false
+            return
+        end
+        self:ValidateInteractions(true)
+        if next(self._interactionOpen) == nil then
+            self._interactionWatchRunning = false
+            return
+        end
+        C_Timer.After(self.INTERACTION_POLL_SECONDS, tick)
+    end
+    C_Timer.After(self.INTERACTION_POLL_SECONDS, tick)
+end
+
 function Functions:IsInteractionActive()
+    if next(self._interactionOpen) == nil then return false end
+    -- Resolve against the client when the last check is stale, so a closed
+    -- window never decides the camera state, even between watchdog ticks.
+    local now = GetTime and GetTime() or 0
+    if not self._interactionCheckedAt or now - self._interactionCheckedAt >= 0.2 then
+        self:ValidateInteractions(false)
+    end
     return next(self._interactionOpen) ~= nil
 end
 
 -- Returns true when the open set changed (so the caller re-evaluates).
 function Functions:OnInteractionFrame(shown, interactionType)
+    local open = self._interactionOpen
+    local value = Compat.Plain and Compat.Plain(interactionType) or interactionType
     if shown then
-        if not self:IsZoomInteractionType(interactionType) then return false end
-        local value = Compat.Plain and Compat.Plain(interactionType) or interactionType
-        if self._interactionOpen[value] then return false end
-        self._interactionOpen[value] = true
-    else
-        local value = Compat.Plain and Compat.Plain(interactionType) or interactionType
-        if value == nil or not self._interactionOpen[value] then return false end
-        self._interactionOpen[value] = nil
+        -- A new window often replaces an old one without its HIDE (gossip ->
+        -- quest, gossip -> taxi map): re-check the others first.
+        local changed = self:ValidateInteractions(false)
+        if self:IsZoomInteractionType(interactionType) and not open[value] then
+            open[value] = true
+            self._interactionCheckedAt = GetTime and GetTime() or 0
+            changed = true
+        end
+        if changed then self:RequestUpdate("combat-only") end
+        self:EnsureInteractionWatch()
+        return changed
     end
-    self:RequestUpdate("combat-only")
-    return true
+    local changed = false
+    if type(value) == "number" and open[value] then
+        open[value] = nil
+        changed = true
+    end
+    -- One bank window, several types: closing it closes the family.
+    local family = type(value) == "number" and self.INTERACTION_FAMILIES[value]
+    if family then
+        for key in pairs(open) do
+            if self.INTERACTION_FAMILIES[key] == family then open[key] = nil; changed = true end
+        end
+    end
+    -- Unknown, nil or secret payload, or a type we never saw open: something
+    -- closed, so ask the client what is still open. If it cannot tell and the
+    -- payload is unusable, release everything: a camera left close to an NPC
+    -- that is gone is worse than one that returns a little early.
+    if not changed and next(open) ~= nil then
+        changed = self:ValidateInteractions(false)
+        if not changed and type(value) ~= "number" then
+            local anyKnown = false
+            for key in pairs(open) do
+                if self:QueryInteractionOpen(key) ~= nil then anyKnown = true end
+            end
+            if not anyKnown then
+                for key in pairs(open) do open[key] = nil end
+                changed = true
+            end
+        end
+    end
+    if changed then self:RequestUpdate("combat-only") end
+    return changed
 end
 
 -- A missed HIDE (loading screen, disconnect) must not leave the camera close.
 function Functions:ClearInteractions()
+    self._interactionWatchToken = (self._interactionWatchToken or 0) + 1
+    self._interactionWatchRunning = false
     if next(self._interactionOpen) == nil then return false end
     for key in pairs(self._interactionOpen) do self._interactionOpen[key] = nil end
     self:RequestUpdate("combat-only")
