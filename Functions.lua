@@ -229,6 +229,7 @@ local ZOOM_STATE_NONE = ZOOM_STATE_NORMAL
 -- Indoor is a calm state like Normal: leaving combat or a mount into it keeps
 -- the normal return delays. Stored as fields: this chunk is at the local limit.
 Functions.ZOOM_STATE_INDOOR = "indoor"
+Functions.ZOOM_STATE_INTERACTION = "interaction"
 function Functions.IsCalmState(state)
     return state == ZOOM_STATE_NORMAL or state == Functions.ZOOM_STATE_INDOOR
 end
@@ -725,6 +726,7 @@ local function SanitizeRuntimeProfile(db)
     db.dismountDelay = ClampNumber(db.dismountDelay, 0, 10) or 0
     db.indoorZoomFactor = ClampNumber(db.indoorZoomFactor, 1, maxYards) or 12
     db.indoorReturnDelay = ClampNumber(db.indoorReturnDelay, 0, 10) or 1.5
+    db.interactionZoomFactor = ClampNumber(db.interactionZoomFactor, 1, maxYards) or 8
     db.cameraIndirectOffset = ClampNumber(db.cameraIndirectOffset, 0, 10) or GetIndirectOffsetDefault()
     if IS_FOREVER then
         local envDefaults = defaults and defaults.FOREVER_ENVIRONMENT
@@ -2244,6 +2246,10 @@ local function ResolveZoomTarget(db, includeDiagnostics)
         state = ZOOM_STATE_DRAGON_RACE_FIRST_PERSON
     elseif db and db.autoCombatZoom and combatActive then
         state = ZOOM_STATE_COMBAT
+    elseif db and db.interactionZoom and (db.autoCombatZoom or db.autoMountZoom)
+        and Functions:IsInteractionActive() then
+        -- Talking to an NPC beats mount/indoor/normal, never combat.
+        state = Functions.ZOOM_STATE_INTERACTION
     elseif db and db.autoMountZoom and (signals.mountZoomActive or signals.taxiZoomActive) then
         state = ZOOM_STATE_MOUNT
     elseif db and not db.autoCombatZoom and not db.autoMountZoom then
@@ -2287,6 +2293,11 @@ local function ResolveZoomTarget(db, includeDiagnostics)
             targetYards, targetSourceType, targetPresetId = GetDistanceValue(db, targetDistanceKey)
             targetYards = targetYards or db.mountZoomFactor or db.maxZoomFactor or maxYards
         end
+    elseif state == Functions.ZOOM_STATE_INTERACTION then
+        targetDistanceKey = "interactionZoomFactor"
+        targetYards = NormalizeTargetYards(db.interactionZoomFactor or 8)
+        targetSourceType = "manual"
+        targetPresetId = "manual"
     elseif state == Functions.ZOOM_STATE_INDOOR then
         targetDistanceKey = "indoorZoomFactor"
         targetYards = NormalizeTargetYards(db.indoorZoomFactor or 12)
@@ -3454,7 +3465,9 @@ function Functions:ShouldApplyOptionImmediately(key)
 
     local state, combatContext = GetCurrentZoomContext(db)
 
-    if key == "indoorZoomFactor" then
+    if key == "interactionZoomFactor" then
+        return state == Functions.ZOOM_STATE_INTERACTION
+    elseif key == "indoorZoomFactor" then
         return state == Functions.ZOOM_STATE_INDOOR
     elseif key == "indoorReturnDelay" then
         return false
@@ -3753,6 +3766,62 @@ function Functions:RefreshIndoorWatch(db)
         watch.elapsed = 0
         watch:Show()
     end
+end
+
+-- =====================================================================
+-- NPC INTERACTION
+-- =====================================================================
+-- PLAYER_INTERACTION_MANAGER_FRAME_SHOW/HIDE carry Enum.PlayerInteractionType
+-- on every current client (same values on Retail, Classic and Forever). Only
+-- conversation-style windows zoom in. Barber, transmog and similar windows
+-- drive their own camera; the flight master is followed by a taxi ride.
+Functions.INTERACTION_TYPES = {
+    Gossip = 3, QuestGiver = 4, Merchant = 5, Trainer = 7, Banker = 8,
+    GuildBanker = 10, Registrar = 11, Vendor = 12, PetitionVendor = 13,
+    GuildTabardVendor = 14, MailInfo = 17, Binder = 20, Auctioneer = 21,
+    StableMaster = 22, BattleMaster = 23, VoidStorageBanker = 26,
+    BlackMarketAuctioneer = 27, PersonalTabardVendor = 65,
+    CharacterBanker = 67, AccountBanker = 68,
+}
+Functions._interactionOpen = {}
+
+function Functions:IsZoomInteractionType(interactionType)
+    local value = Compat.Plain and Compat.Plain(interactionType) or interactionType
+    if type(value) ~= "number" then return false end
+    local enum = _G.Enum and _G.Enum.PlayerInteractionType
+    for name, fallback in pairs(self.INTERACTION_TYPES) do
+        local id = (type(enum) == "table" and tonumber(enum[name])) or fallback
+        if id == value then return true end
+    end
+    return false
+end
+
+function Functions:IsInteractionActive()
+    return next(self._interactionOpen) ~= nil
+end
+
+-- Returns true when the open set changed (so the caller re-evaluates).
+function Functions:OnInteractionFrame(shown, interactionType)
+    if shown then
+        if not self:IsZoomInteractionType(interactionType) then return false end
+        local value = Compat.Plain and Compat.Plain(interactionType) or interactionType
+        if self._interactionOpen[value] then return false end
+        self._interactionOpen[value] = true
+    else
+        local value = Compat.Plain and Compat.Plain(interactionType) or interactionType
+        if value == nil or not self._interactionOpen[value] then return false end
+        self._interactionOpen[value] = nil
+    end
+    self:RequestUpdate("combat-only")
+    return true
+end
+
+-- A missed HIDE (loading screen, disconnect) must not leave the camera close.
+function Functions:ClearInteractions()
+    if next(self._interactionOpen) == nil then return false end
+    for key in pairs(self._interactionOpen) do self._interactionOpen[key] = nil end
+    self:RequestUpdate("combat-only")
+    return true
 end
 
 -- =====================================================================
