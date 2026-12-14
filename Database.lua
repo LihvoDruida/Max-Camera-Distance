@@ -265,6 +265,7 @@ local PROFILE_DEFAULTS = {
     houseZoomFactor = 10,
     cityZoom = false,
     cityZoomFactor = 20,
+    cityReturnDelay = 2,
 
     -- Per-activity combat distances and return delays are generated from
     -- ns.Contexts.DEFINITIONS just below, so the taxonomy lives in exactly one
@@ -592,6 +593,7 @@ function Database:ApplyMigrations(profile)
     profile.indoorReturnDelay = Clamp(tonumber(profile.indoorReturnDelay) or PROFILE_DEFAULTS.indoorReturnDelay, 0, 10)
     profile.houseZoomFactor = Clamp(tonumber(profile.houseZoomFactor) or PROFILE_DEFAULTS.houseZoomFactor, 1, MAX_YARDS)
     profile.cityZoomFactor = Clamp(tonumber(profile.cityZoomFactor) or PROFILE_DEFAULTS.cityZoomFactor, 1, MAX_YARDS)
+    profile.cityReturnDelay = Clamp(tonumber(profile.cityReturnDelay) or PROFILE_DEFAULTS.cityReturnDelay, 0, 10)
     profile.interactionZoomFactor = Clamp(tonumber(profile.interactionZoomFactor) or PROFILE_DEFAULTS.interactionZoomFactor, 1, MAX_YARDS)
     for _, key in ipairs({ "mountZoomOnTaxi", "mountZoomInVehicle", "indoorZoom", "indoorZoomInInstances", "interactionZoom", "houseZoom", "cityZoom" }) do
         profile[key] = NormalizeBoolean(profile[key], PROFILE_DEFAULTS[key])
@@ -1146,13 +1148,21 @@ end
 
 -- Switches to the profile bound to the active slot. Returns the profile name
 -- when it switched; a missing or deleted profile is ignored, never created.
+-- In combat the switch waits (pendingSpecProfile) for PLAYER_REGEN_ENABLED:
+-- a profile switch re-applies every camera setting and managed CVar, and
+-- secure CVars cannot be written during combat lockdown.
 function Database:ApplySpecProfile()
+    self.pendingSpecProfile = nil
     local store = self:GetSpecProfileStore(false)
     if not (store and store.enabled and self.db) then return nil end
     local slot = self:GetSpecSlot()
     local key = slot and store[slot]
     if not ProfileExists(self.db, key) then return nil end
     if key == self.db:GetCurrentProfile() then return nil end
+    if type(InCombatLockdown) == "function" and InCombatLockdown() then
+        self.pendingSpecProfile = true
+        return nil
+    end
     self.db:SetProfile(key)
     return key
 end

@@ -394,7 +394,7 @@ L["MINIMAP_TOOLTIP_OPEN_SETTINGS"] = 'Click to open settings'
 L["SETTINGS_APPLIED_FULL"] = "|cff00ff00Applied|r — distance: %.1f |cff888888(transition %.2fs)|r"
 
 -- Runtime diagnostics and slash commands
-L["CMD_USAGE"] = 'Usage: /mcd config | autozoom | automount | peek | comfort | status | perf [reset] | deps | fastzoom | slowzoom | reset | debug on | debug off'
+L["CMD_USAGE"] = 'Usage: /mcd config | autozoom | automount | peek | preset [next|prev] | comfort | status | perf [reset] | deps | fastzoom | slowzoom | reset | debug on | debug off'
 L["STATUS_STATE_AFK"] = 'AFK'
 L["STATUS_STATE_DRAGONRACE_FIRST_PERSON"] = 'Dragon Race First Person'
 L["STATUS_STATE_NORMAL"] = 'Normal'
@@ -617,6 +617,14 @@ L["CITY_ZOOM"] = "Use a Separate Distance in Cities and Inns"
 L["CITY_ZOOM_DESC"] = "Outside combat, use its own camera distance while resting (capital cities and inns). Indoor Distance and the house distance win where they apply. Needs Combat Zoom or Mount Zoom to be on."
 L["CITY_ZOOM_FACTOR"] = "City Distance"
 L["CITY_ZOOM_FACTOR_DESC"] = "Camera distance in cities and inns outside combat."
+L["BINDING_NEXT_PRESET"] = "Next distance preset"
+L["BINDING_PREV_PRESET"] = "Previous distance preset"
+L["MSG_PRESET_USAGE"] = "Usage: /mcd preset [next|prev|close|balanced|far|max|default|manual]"
+L["MSG_PRESET_UNAVAILABLE"] = "The current situation has no distance presets (indoors, house, city, NPC, AFK)."
+L["MSG_PRESET_CHANGED"] = "%s preset: %s"
+L["CITY_RETURN_DELAY"] = "City Return Delay"
+L["CITY_RETURN_DELAY_DESC"] = "Delay before returning to Normal after you leave the rested area, so the camera does not jump at its edge."
+L["STATUS_RETURN_KIND_CITY"] = "City Return"
 L["UI_SPEC_PROFILES"] = "Profile per Specialization"
 L["UI_SPEC_PROFILES_ENABLE"] = "Switch Profile with Specialization"
 L["UI_SPEC_PROFILES_ENABLE_DESC"] = "When you change specialization (or talent group with dual spec), switch to the profile chosen for it. Saved per character; unset slots leave the profile alone."

@@ -510,6 +510,7 @@ local function PendingReturnText(snapshot)
     local contextText = snapshot.pendingReturnContext and ContextText(snapshot.pendingReturnContext) or (L["STATUS_STATE_NONE"] or "None")
     local delayText = (snapshot.pendingReturnKind == "mount" and (L["STATUS_RETURN_KIND_MOUNT"] or "Mount Return"))
         or (snapshot.pendingReturnKind == "indoor" and (L["STATUS_RETURN_KIND_INDOOR"] or "Indoor Return"))
+        or (snapshot.pendingReturnKind == "city" and (L["STATUS_RETURN_KIND_CITY"] or "City Return"))
         or (L["STATUS_RETURN_KIND_COMBAT"] or "Combat Return")
     return string.format(
         L["STATUS_PENDING_RETURN_ACTIVE"] or "%s: %s, %.1fs remaining (total %.1fs).",
@@ -1683,6 +1684,18 @@ function Config:SetupOptions()
                         get = function() return GetOption("cityZoomFactor") end,
                         set = function(_, val) SetOption("cityZoomFactor", val) end,
                         order = 66.47,
+                        disabled = function() return not GetOption("cityZoom") end,
+                    },
+                    cityReturnDelay = {
+                        type = "range",
+                        name = L["CITY_RETURN_DELAY"] or "City Return Delay",
+                        desc = L["CITY_RETURN_DELAY_DESC"] or "Delay before returning to Normal after you leave the rested area, so the camera does not jump at its edge.",
+                        min = 0,
+                        max = 10,
+                        step = 0.1,
+                        get = function() return GetOption("cityReturnDelay") end,
+                        set = function(_, val) SetOption("cityReturnDelay", val) end,
+                        order = 66.48,
                         disabled = function() return not GetOption("cityZoom") end,
                     },
                     houseHeader = {

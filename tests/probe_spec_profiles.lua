@@ -59,6 +59,18 @@ assert(db.db:GetCurrentProfile() == "Dps", "binding the active slot did not swit
 spec = 3
 assert(db:ApplySpecProfile() == "Tank" and db.db:GetCurrentProfile() == "Tank", "spec change did not switch")
 assert(db:ApplySpecProfile() == nil, "re-applying the same profile switched again")
+-- In combat the switch waits for the end of combat.
+_G.InCombatLockdown = function() return true end
+spec = 1
+db.db:SetProfile("Tank")
+args.specSlot1.set(nil, "Dps")
+assert(db.db:GetCurrentProfile() == "Tank" and db.pendingSpecProfile, "switched during combat")
+_G.InCombatLockdown = function() return false end
+assert(db:ApplySpecProfile() == "Dps" and not db.pendingSpecProfile, "deferred switch did not run after combat")
+spec = 3
+db:ApplySpecProfile()
+assert(db.db:GetCurrentProfile() == "Tank", "spec 3 did not switch back after the combat case")
+_G.InCombatLockdown = nil
 spec = 2
 assert(db:ApplySpecProfile() == nil and db.db:GetCurrentProfile() == "Tank", "unbound spec changed the profile")
 -- A deleted profile is ignored, never recreated.
@@ -102,5 +114,6 @@ local core = assert(io.open("Core.lua")):read("*a")
 for _, event in ipairs({ "ACTIVE_PLAYER_SPECIALIZATION_CHANGED", "ACTIVE_TALENT_GROUP_CHANGED" }) do
     assert(core:find("eventHandlers." .. event .. " =", 1, true), "Core does not handle " .. event)
 end
+assert(core:find("ns.Database.pendingSpecProfile", 1, true), "deferred spec switch not retried after combat")
 
-print("probe_spec_profiles: PASS (opt-in, per character, specs on Retail, talent groups on Classic, missing profiles ignored)")
+print("probe_spec_profiles: PASS (opt-in, per character, specs on Retail, talent groups on Classic, missing profiles ignored, combat deferral)")
