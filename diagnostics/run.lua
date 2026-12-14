@@ -1,581 +1,790 @@
--- Max Camera Distance: auto-zoom and settings-conflict diagnostics.
---   lua5.1 diagnostics/run.lua [flavor ...]
--- Every scenario starts from a fresh simulated client and a fresh profile.
--- Exit with a nonzero status on any failure.
-local print = print
-local Sim = dofile("diagnostics/sim.lua")
+-- =====================================================================
+-- Max Camera Distance - diagnostics runner (v2)
+-- =====================================================================
+-- Usage (from the repository root):
+--   lua5.1 diagnostics/run.lua                 all suites
+--   lua5.1 diagnostics/run.lua --quick         fewer fuzz runs
+--   lua5.1 diagnostics/run.lua --report        also write diagnostics/REPORT.md
+--   lua5.1 diagnostics/run.lua --seed 1234     reproduce a fuzz run
+--   lua5.1 diagnostics/run.lua --verbose       list every passing check
+-- Exit code 0 only when every check passes.
 
-local flavors = { ... }
-if #flavors == 0 then flavors = { "retail", "era", "tbc", "titan", "mists", "forever" } end
+local SCRIPT_DIR = (arg and arg[0] and arg[0]:match("^(.*)/[^/]*$")) or "diagnostics"
+package.path = SCRIPT_DIR .. "/?.lua;" .. package.path
+local Emu = require("emu")
+local Static = require("static")
+local ROOT = Emu.ROOT
 
-local failures, passes = 0, dofile("diagnostics/motion.lua")
-local currentFlavor
-local function check(name, ok, detail)
-    if ok then
-        passes = passes + 1
-    else
-        failures = failures + 1
-        print(string.format("  FAIL [%s] %s%s", currentFlavor, name, detail and ("  -> " .. detail) or ""))
+local opts = { quick = false, report = false, verbose = false, seed = nil, only = nil }
+do
+    local i = 1
+    while arg and arg[i] do
+        local a = arg[i]
+        if a == "--quick" then opts.quick = true
+        elseif a == "--report" then opts.report = true
+        elseif a == "--verbose" then opts.verbose = true
+        elseif a == "--seed" then i = i + 1; opts.seed = tonumber(arg[i])
+        elseif a == "--only" then i = i + 1; opts.only = arg[i]
+        end
+        i = i + 1
     end
 end
-local function near(a, b) return a and b and math.abs(a - b) < 0.3 end
-local function fmt(v) return v and string.format("%.1f", v) or "nil" end
 
--- Baseline profile used by most scenarios.
-local BASE = {
-    autoCombatZoom = true, autoMountZoom = true,
-    minZoomFactor = 15, mountZoomFactor = 30, worldCombatZoomFactor = 25,
-    dungeonCombatZoomFactor = 28, raidCombatZoomFactor = 33,
-    maxZoomFactor = 39, zoomTransitionTime = 0.3, dismountDelay = 0,
-    worldCombatReturnDelay = 0.4, adaptiveCombatReturn = false,
-}
+-- ---------------------------------------------------------------------
+-- result bookkeeping
+-- ---------------------------------------------------------------------
+local suites, current = {}, nil
+local function Suite(name, title)
+    current = { name = name, title = title, passed = 0, failed = 0, failures = {} }
+    suites[#suites + 1] = current
+    return current
+end
+local function Check(ok, name, detail)
+    if ok then
+        current.passed = current.passed + 1
+        if opts.verbose then print("  ok   " .. name) end
+    else
+        current.failed = current.failed + 1
+        current.failures[#current.failures + 1] = { name = name, detail = detail }
+        print("  FAIL " .. name .. (detail and detail ~= "" and ("\n       " .. tostring(detail):gsub("\n", "\n       ")) or ""))
+    end
+    return ok
+end
+local function near(a, b, eps) return type(a) == "number" and type(b) == "number" and math.abs(a - b) <= (eps or 0.05) end
 
-local liveSims = {}
-local function NewSim(flavor, profile)
-    local sim = Sim.New({ flavor = flavor })
-    liveSims[#liveSims + 1] = sim
-    sim:Login()
-    local db = sim:DB()
-    for k, v in pairs(BASE) do db[k] = v end
-    if sim.maxYards < 39 then db.maxZoomFactor = sim.maxYards end
-    for k, v in pairs(profile or {}) do db[k] = v end
-    sim.ns.Functions:AdjustCamera(true)
-    sim:Advance(2)
+-- Summaries of what went wrong inside a simulation.
+local function describeErrors(sim, limit)
+    local out = {}
+    for i, e in ipairs(sim.errors) do
+        if i > (limit or 3) then break end
+        out[#out + 1] = "[" .. tostring(e.where) .. "] " .. e.msg
+    end
+    return table.concat(out, "\n")
+end
+local function describeBlocked(sim, limit)
+    local seen, out = {}, {}
+    for _, b in ipairs(sim.blocked) do
+        if not seen[b.call] then
+            seen[b.call] = true
+            out[#out + 1] = b.call .. " on " .. tostring(b.frame)
+            if #out == 1 then out[#out + 1] = (b.trace or ""):match("\n%s*([^\n]*%.lua:%d+:[^\n]*)") or "" end
+            if #out >= (limit or 5) then break end
+        end
+    end
+    return table.concat(out, "\n")
+end
+local function describeViolations(sim)
+    local out = {}
+    for i, v in ipairs(sim.violations) do
+        if i > 3 then break end
+        out[#out + 1] = v.kind .. ": " .. tostring(v.detail)
+    end
+    return table.concat(out, "\n")
+end
+
+-- Invariants that must hold after any sequence of player actions once the
+-- client has had time to settle.
+local function CheckClean(sim, label)
+    Check(#sim.errors == 0, label .. ": no Lua errors", describeErrors(sim))
+    Check(#sim.blocked == 0, label .. ": no ADDON_ACTION_BLOCKED", describeBlocked(sim))
+    Check(#sim.violations == 0, label .. ": no API misuse", describeViolations(sim))
+end
+
+local function SettledInvariants(sim, label, expect)
+    expect = expect or {}
+    local F = sim.ns.Functions
+    local zoom, cap = sim:Zoom(), sim:CapYards()
+    Check(zoom >= -0.001 and zoom <= cap + 0.01, label .. ": zoom within [0, cap]", ("zoom=%.2f cap=%.2f"):format(zoom, cap))
+    Check(cap >= 0.9 and cap <= sim.maxYards + 0.01, label .. ": cap within client range",
+        ("cap=%.2f max=%d"):format(cap, sim.maxYards))
+    local speed = sim:GetCVarNumber("cameraZoomSpeed")
+    Check(near(speed, expect.zoomSpeed or 20, 0.001), label .. ": cameraZoomSpeed restored after motion",
+        "cameraZoomSpeed=" .. tostring(speed))
+    local afk = F and F.IsAfkModeActive and F:IsAfkModeActive()
+    if not afk then
+        Check(sim.env.UIParent:IsShown(), label .. ": UIParent visible when not AFK")
+    end
+    -- Polling the addon does on purpose while a feature that needs it is on:
+    -- the indoor/taxi/vehicle watch (no client event exists for those) and the
+    -- shoulder offset fade that follows the live zoom. Anything else running
+    -- per frame after the camera settled is a leak.
+    local db = sim:Profile() or {}
+    local allowed = {}
+    for k, v in pairs(expect.allowOnUpdate or {}) do allowed[k] = v end
+    local function allowFrame(frame, reason)
+        if frame then allowed[frame._name or (frame._type .. "@" .. tostring(frame._origin))] = reason end
+    end
+    if F and F._indoorWatch then allowFrame(F._indoorWatch, "indoor/travel watch") end
+    if db.actionCamShoulderOutOfCombat or db.actionCamShoulderInCombat or db.actionCamPitch then
+        for _, f in ipairs(sim.frames) do
+            if f._origin and f._origin:match("^Functions%.lua:3%d%d$") and f._scripts.OnUpdate then allowFrame(f, "shoulder") end
+        end
+    end
+    local upd = {}
+    for _, name in ipairs(sim:ActiveOnUpdates()) do
+        if not allowed[name] then upd[#upd + 1] = name end
+    end
+    if not expect.motionAllowed then
+        Check(#upd == 0, label .. ": no idle OnUpdate work left running", table.concat(upd, ", "))
+    end
+    Check(#sim.timers < 60, label .. ": timer queue bounded", tostring(#sim.timers) .. " pending timers")
+    if expect.maxZoomFactor then
+        Check(near(db.maxZoomFactor, expect.maxZoomFactor, 0.1), label .. ": saved Max Distance untouched by the addon",
+            ("db.maxZoomFactor=%s expected=%s"):format(tostring(db.maxZoomFactor), tostring(expect.maxZoomFactor)))
+    end
+    CheckClean(sim, label)
+end
+
+local function NewSim(flavor, extra)
+    local o = { flavor = flavor }
+    for k, v in pairs(extra or {}) do o[k] = v end
+    local sim = Emu.New(o)
+    sim:Login(o.login)
     return sim
 end
 
--- The player scrolls the wheel to `yards` (absolute).
-local function WheelTo(sim, yards)
-    sim:Wheel(yards - sim:Zoom())
-    sim:Advance(0.5)
+local DELIVERY = { "sync", "deferred" }
+
+-- =====================================================================
+-- 1. static analysis
+-- =====================================================================
+local function RunStatic()
+    Suite("static", "Статичний аналіз (компіляція Lua 5.1, ліміти байткоду, глобали, локалізація, TOC/XML)")
+    for _, r in ipairs(Static.Run(ROOT)) do Check(r.ok, r.name, r.detail) end
+    current.note = ("Пік активних локальних змінних: %d із 200 (%s)"):format(Static.peakLocals or -1,
+        tostring(Static.peakLocalsWhere):gsub(ROOT .. "/", ""))
 end
 
-local function Change(sim, field, value, event, ...)
-    sim.world[field] = value
-    if event then sim.Fire(event, ...) end
-end
-
-local scenarios = {}
-local function scenario(name, fn) scenarios[#scenarios + 1] = { name = name, fn = fn } end
-
--- ---------------------------------------------------------------------------
--- 1. Ambient world events must not undo the player's own zoom in a calm state.
-scenario("ambient events keep the player's zoom", function(flavor)
-    local events = {
-        { "ZONE_CHANGED_NEW_AREA" }, { "ZONE_CHANGED" }, { "GROUP_ROSTER_UPDATE" },
-        { "UNIT_AURA", "player" }, { "PLAYER_UPDATE_RESTING" }, { "ENCOUNTER_END" },
-        { "PLAYER_CONTROL_GAINED" }, { "PLAYER_DIFFICULTY_CHANGED" }, { "UPDATE_SHAPESHIFT_FORM" },
-        { "PLAYER_MOUNT_DISPLAY_CHANGED" }, { "UNIT_FLAGS", "party1" }, { "PLAYER_FLAGS_CHANGED" },
-        { "LOADING_SCREEN_DISABLED" }, { "CVAR_UPDATE", "cameraView", "2" },
-        { "PLAYER_ENTERING_WORLD", false, false }, { "TRAIT_CONFIG_UPDATED" },
-        { "ACTIVE_TALENT_GROUP_CHANGED" },
-    }
-    for _, ev in ipairs(events) do
-        local sim = NewSim(flavor)
-        WheelTo(sim, 22)
-        sim:MarkMoves()
-        sim.Fire(unpack(ev))
-        sim:Advance(3)
-        check("event " .. ev[1] .. " keeps wheel zoom 22", near(sim:Zoom(), 22),
-            "zoom=" .. fmt(sim:Zoom()) .. " moves=" .. #sim:MovesSinceMark())
-    end
-    -- Camera view keys (SetView hook).
-    local sim = NewSim(flavor)
-    WheelTo(sim, 22)
-    _G.SetView(2)
-    sim:Advance(3)
-    check("SetView keeps wheel zoom 22", near(sim:Zoom(), 22), "zoom=" .. fmt(sim:Zoom()))
-end)
-
--- 2. Changing a setting that does not affect the current state's distance
---    must not move the camera.
-scenario("unrelated settings do not move the camera", function(flavor)
-    local probe = NewSim(flavor)
-    local Config = probe.ns.Config
-    local keys = {}
-    local function walk(group)
-        for k, o in pairs(group.args or {}) do
-            if o.type == "group" then walk(o)
-            elseif o.set and (o.type == "toggle" or o.type == "select" or o.type == "range") then
-                keys[#keys + 1] = k
-            end
-        end
-    end
-    walk(Config.options)
-    table.sort(keys)
-    -- Settings whose change legitimately moves the camera in the normal state.
-    local affectsNormal = { minZoomFactor = true, normalZoomPreset = true, combatMinZoom = true,
-        autoCombatZoom = true, autoMountZoom = true, smartZoomLimitsMaxDistance = true,
-        resetBtn = true,
-        indoorZoom = false, cityZoom = false, houseZoom = false, interactionZoom = false }
-    for _, key in ipairs(keys) do
-        local sim = NewSim(flavor)
-        local opt = sim:FindOption(key)
-        local hidden = opt.hidden and select(2, pcall(opt.hidden, { key }))
-        if not hidden and not affectsNormal[key] then
-            local cur = opt.get and select(2, pcall(opt.get, { key }))
-            local new
-            if opt.type == "toggle" then new = not cur
-            elseif opt.type == "range" then
-                new = (cur ~= opt.max) and opt.max or opt.min
-            else
-                local vals = type(opt.values) == "function" and select(2, pcall(opt.values, { key })) or opt.values
-                for v in pairs(type(vals) == "table" and vals or {}) do if v ~= cur then new = v break end end
-            end
-            if new ~= nil then
-                WheelTo(sim, 22)
-                sim:MarkMoves()
-                local ok, err = pcall(opt.set, { key }, new)
-                if not ok then sim.report("set " .. key, err) end
-                sim:Advance(3)
-                -- A lower wheel limit legitimately clamps the camera.
-                check("setting " .. key .. " keeps wheel zoom 22", near(sim:Zoom(), math.min(22, sim:Cap())),
-                    "zoom=" .. fmt(sim:Zoom()) .. " (" .. tostring(cur) .. " -> " .. tostring(new) .. ")")
-            end
-        end
-        for _, e in ipairs(sim.errors) do check("no Lua error changing " .. key, false, e) end
-    end
-end)
-
--- 3. Mount cycle and zoom restore.
-scenario("mount cycle", function(flavor)
-    for _, restore in ipairs({ "adaptive", "always", "never" }) do
-        local sim = NewSim(flavor, { zoomRestoreSetting = restore })
-        WheelTo(sim, 12)
-        Change(sim, "mounted", true, "PLAYER_MOUNT_DISPLAY_CHANGED"); sim:Advance(2)
-        check("mount -> mount distance (" .. restore .. ")", near(sim:Zoom(), 30), "zoom=" .. fmt(sim:Zoom()))
-        Change(sim, "mounted", false, "PLAYER_MOUNT_DISPLAY_CHANGED"); sim:Advance(2)
-        local expected = restore == "never" and 15 or 12
-        check("dismount -> " .. expected .. " (" .. restore .. ")", near(sim:Zoom(), expected), "zoom=" .. fmt(sim:Zoom()))
-    end
-    -- Mount Zoom only: the documented baseline is "the distance the camera
-    -- returns to when you are neither in combat nor mounted".
-    local sim = NewSim(flavor, { autoCombatZoom = false, zoomRestoreSetting = "never" })
-    WheelTo(sim, 22)
-    Change(sim, "mounted", true, "PLAYER_MOUNT_DISPLAY_CHANGED"); sim:Advance(2)
-    Change(sim, "mounted", false, "PLAYER_MOUNT_DISPLAY_CHANGED"); sim:Advance(2)
-    check("mount-only dismount goes to Normal Distance 15, not max", near(sim:Zoom(), 15), "zoom=" .. fmt(sim:Zoom()))
-    -- Player zoom while mounted is respected by later events.
-    sim = NewSim(flavor)
-    Change(sim, "mounted", true, "PLAYER_MOUNT_DISPLAY_CHANGED"); sim:Advance(2)
-    WheelTo(sim, 35)
-    for _ = 1, 3 do sim.Fire("UNIT_AURA", "player"); sim.Fire("ZONE_CHANGED_NEW_AREA"); sim:Advance(1) end
-    check("wheel while mounted is kept", near(sim:Zoom(), math.min(35, sim.maxYards)), "zoom=" .. fmt(sim:Zoom()))
-end)
-
--- Flight paths: UnitOnTaxi can flip a moment after PLAYER_CONTROL_LOST /
--- PLAYER_CONTROL_GAINED, with no event of its own.
-scenario("flight path", function(flavor)
-    for _, lag in ipairs({ 0, 0.5 }) do
-        local sim = NewSim(flavor, { mountZoomOnTaxi = true, zoomRestoreSetting = "never" })
-        sim.Fire("PLAYER_CONTROL_LOST"); sim:Advance(lag)
-        sim.world.taxi = true; sim:Advance(2)
-        check("taxi (lag " .. lag .. ") -> mount distance 30", near(sim:Zoom(), 30) and sim:State() == "mount",
-            "zoom=" .. fmt(sim:Zoom()) .. " state=" .. tostring(sim:State()))
-        sim:Advance(20)
-        sim.Fire("PLAYER_CONTROL_GAINED"); sim:Advance(lag)
-        sim.world.taxi = false; sim:Advance(2)
-        check("landing (lag " .. lag .. ") -> normal 15", near(sim:Zoom(), 15) and sim:State() == "normal",
-            "zoom=" .. fmt(sim:Zoom()) .. " state=" .. tostring(sim:State()))
-        Change(sim, "mounted", true, "PLAYER_MOUNT_DISPLAY_CHANGED"); sim:Advance(2)
-        check("mount after landing (lag " .. lag .. ") -> 30", near(sim:Zoom(), 30) and sim:State() == "mount",
-            "zoom=" .. fmt(sim:Zoom()) .. " state=" .. tostring(sim:State()))
-        Change(sim, "mounted", false, "PLAYER_MOUNT_DISPLAY_CHANGED"); sim:Advance(2)
-        check("dismount after landing (lag " .. lag .. ") -> 15", near(sim:Zoom(), 15),
-            "zoom=" .. fmt(sim:Zoom()))
-    end
-    -- Option off: the ride is ignored and nothing is polled for it.
-    local sim = NewSim(flavor, { mountZoomOnTaxi = false, zoomRestoreSetting = "never" })
-    sim.Fire("PLAYER_CONTROL_LOST"); sim.world.taxi = true; sim:Advance(2)
-    check("taxi option off keeps 15", near(sim:Zoom(), 15), "zoom=" .. fmt(sim:Zoom()))
-end)
-
--- 4. Combat cycle, return delay, flicker.
-scenario("combat cycle", function(flavor)
-    local sim = NewSim(flavor)
-    WheelTo(sim, 12)
-    Change(sim, "combat", true, "PLAYER_REGEN_DISABLED"); sim:Advance(1)
-    check("combat -> world combat distance 25", near(sim:Zoom(), 25), "zoom=" .. fmt(sim:Zoom()))
-    Change(sim, "combat", false, "PLAYER_REGEN_ENABLED"); sim:Advance(0.2)
-    check("return delay holds the combat distance", near(sim:Zoom(), 25), "zoom=" .. fmt(sim:Zoom()))
-    sim:Advance(2)
-    check("leaving combat restores the pre-combat zoom 12", near(sim:Zoom(), 12), "zoom=" .. fmt(sim:Zoom()))
-
-    -- Combat drop shorter than the return delay must not pump the camera.
-    sim = NewSim(flavor)
-    Change(sim, "combat", true, "PLAYER_REGEN_DISABLED"); sim:Advance(1)
-    sim:MarkMoves()
-    Change(sim, "combat", false, "PLAYER_REGEN_ENABLED"); sim:Advance(0.2)
-    Change(sim, "combat", true, "PLAYER_REGEN_DISABLED"); sim:Advance(1)
-    check("short combat drop does not move the camera", #sim:MovesSinceMark() == 0,
-        #sim:MovesSinceMark() .. " moves")
-
-    -- Smart Zoom off entirely: nothing ever animates the camera.
-    sim = NewSim(flavor, { autoCombatZoom = false, autoMountZoom = false,
-        indoorZoom = true, cityZoom = true, interactionZoom = true })
-    WheelTo(sim, 20)
-    sim:MarkMoves()
-    Change(sim, "combat", true, "PLAYER_REGEN_DISABLED"); sim:Advance(1)
-    Change(sim, "combat", false, "PLAYER_REGEN_ENABLED"); sim:Advance(1)
-    Change(sim, "mounted", true, "PLAYER_MOUNT_DISPLAY_CHANGED"); sim:Advance(1)
-    Change(sim, "mounted", false, "PLAYER_MOUNT_DISPLAY_CHANGED"); sim:Advance(1)
-    Change(sim, "indoors", true, "ZONE_CHANGED_INDOORS"); sim:Advance(1)
-    Change(sim, "resting", true, "PLAYER_UPDATE_RESTING"); sim:Advance(1)
-    sim.Fire("PLAYER_INTERACTION_MANAGER_FRAME_SHOW", 5); sim:Advance(1)
-    sim.Fire("LOADING_SCREEN_DISABLED"); sim:Advance(2)
-    check("Smart Zoom off: camera never moved", #sim:MovesSinceMark() == 0 and near(sim:Zoom(), 20),
-        #sim:MovesSinceMark() .. " moves, zoom=" .. fmt(sim:Zoom()))
-end)
-
--- 5. Group combat triggers.
-scenario("group combat", function(flavor)
-    local sim = NewSim(flavor)
-    Change(sim, "party", true, "GROUP_ROSTER_UPDATE"); sim:Advance(1)
-    WheelTo(sim, 18)
-    sim.world.partyInRange = false
-    Change(sim, "partyCombat", true, "UNIT_FLAGS", "party1"); sim:Advance(2)
-    check("party member fighting out of range does not trigger combat zoom",
-        near(sim:Zoom(), 18) and sim:State() ~= "combat", "state=" .. tostring(sim:State()) .. " zoom=" .. fmt(sim:Zoom()))
-    sim.world.partyInRange = true
-    sim.Fire("UNIT_FLAGS", "party1"); sim:Advance(2)
-    check("party member fighting nearby triggers combat zoom", sim:State() == "combat", "state=" .. tostring(sim:State()))
-
-    -- Out-of-combat party in the open world: a pull uses the open-world
-    -- distance, not the dungeon one.
-    sim = NewSim(flavor)
-    Change(sim, "party", true, "GROUP_ROSTER_UPDATE"); sim:Advance(1)
-    Change(sim, "combat", true, "PLAYER_REGEN_DISABLED"); sim:Advance(1)
-    check("open-world party combat uses the world distance 25", near(sim:Zoom(), 25), "zoom=" .. fmt(sim:Zoom()))
-
-    -- Combat triggers switched off do not fire.
-    sim = NewSim(flavor, { combatZoomOnGroup = false })
-    Change(sim, "party", true, "GROUP_ROSTER_UPDATE"); sim:Advance(1)
-    WheelTo(sim, 18)
-    Change(sim, "partyCombat", true, "UNIT_FLAGS", "party1"); sim:Advance(2)
-    check("group trigger off: party combat ignored", near(sim:Zoom(), 18), "zoom=" .. fmt(sim:Zoom()))
-    sim = NewSim(flavor, { combatZoomOnPlayer = false, combatZoomOnThreat = false })
-    WheelTo(sim, 18)
-    Change(sim, "combat", true, "PLAYER_REGEN_DISABLED"); sim:Advance(2)
-    check("player trigger off: own combat ignored", near(sim:Zoom(), 18), "zoom=" .. fmt(sim:Zoom()))
-end)
-
--- 6. Place distances (indoor / city / interaction).
-scenario("place distances", function(flavor)
-    local sim = NewSim(flavor)
-    WheelTo(sim, 22)
-    Change(sim, "indoors", true, "ZONE_CHANGED_INDOORS"); sim:Advance(2)
-    check("indoor option off: going indoors keeps 22", near(sim:Zoom(), 22), "zoom=" .. fmt(sim:Zoom()))
-
-    sim = NewSim(flavor, { indoorZoom = true, indoorZoomFactor = 10 })
-    WheelTo(sim, 13)
-    Change(sim, "indoors", true); sim:Advance(1)
-    check("indoors -> 10", near(sim:Zoom(), 10), "zoom=" .. fmt(sim:Zoom()))
-    Change(sim, "indoors", false); sim:Advance(0.5)
-    check("doorway delay holds 10", near(sim:Zoom(), 10), "zoom=" .. fmt(sim:Zoom()))
-    sim:Advance(2)
-    check("outdoors again -> back to 13", near(sim:Zoom(), 13), "zoom=" .. fmt(sim:Zoom()))
-
-    sim = NewSim(flavor, { cityZoom = true, cityZoomFactor = 20 })
-    WheelTo(sim, 22)
-    Change(sim, "resting", true, "PLAYER_UPDATE_RESTING"); sim:Advance(1)
-    check("city -> 20", near(sim:Zoom(), 20), "zoom=" .. fmt(sim:Zoom()))
-    WheelTo(sim, 26)
-    sim.Fire("ZONE_CHANGED"); sim.Fire("GROUP_ROSTER_UPDATE"); sim:Advance(2)
-    check("wheel inside the city is kept", near(sim:Zoom(), 26), "zoom=" .. fmt(sim:Zoom()))
-
-    sim = NewSim(flavor, { interactionZoom = true })
-    WheelTo(sim, 13)
-    sim.Fire("PLAYER_INTERACTION_MANAGER_FRAME_SHOW", 5); sim:Advance(1)
-    check("merchant -> 8", near(sim:Zoom(), 8), "zoom=" .. fmt(sim:Zoom()))
-    sim.Fire("PLAYER_INTERACTION_MANAGER_FRAME_HIDE", 5); sim:Advance(1)
-    check("merchant closed -> back to 13", near(sim:Zoom(), 13), "zoom=" .. fmt(sim:Zoom()))
-end)
-
--- 7. Login / reload.
-scenario("login", function(flavor)
-    local sim = NewSim(flavor, { autoCombatZoom = false, autoMountZoom = true })
-    -- Fresh session: zoom 15 from the client, Mount Zoom on.
-    sim.camera.zoom = 15
-    sim:MarkMoves()
-    sim.Fire("PLAYER_ENTERING_WORLD", false, true); sim:Advance(10)
-    check("reload with Mount Zoom only does not zoom out to max", not near(sim:Zoom(), sim.maxYards),
-        "zoom=" .. fmt(sim:Zoom()))
-end)
-
--- 8. AFK round trip.
-scenario("afk", function(flavor)
-    local sim = NewSim(flavor, { afkMode = true, afkDelay = 0, afkHideUI = false })
-    WheelTo(sim, 22)
-    Change(sim, "afk", true, "PLAYER_FLAGS_CHANGED"); sim:Advance(2)
-    check("AFK zooms out", near(sim:Zoom(), sim.maxYards), "zoom=" .. fmt(sim:Zoom()))
-    Change(sim, "afk", false, "PLAYER_FLAGS_CHANGED"); sim:Advance(2)
-    check("AFK end restores 22", near(sim:Zoom(), 22), "zoom=" .. fmt(sim:Zoom()))
-end)
-
--- 9. Overlapping options: the priority ladder must give one clear answer.
-scenario("overlapping options", function(flavor)
-    local function S(p) local sim = NewSim(flavor, p); WheelTo(sim, 13); return sim end
-    local function expect(sim, label, yards)
-        check(label, near(sim:Zoom(), yards), "zoom=" .. fmt(sim:Zoom()) .. " state=" .. tostring(sim:State()))
-    end
-
-    -- NPC window while mounted, then dismount with the window still open.
-    local sim = S({ interactionZoom = true })
-    Change(sim, "mounted", true, "PLAYER_MOUNT_DISPLAY_CHANGED"); sim:Advance(1)
-    sim.Fire("PLAYER_INTERACTION_MANAGER_FRAME_SHOW", 5); sim:Advance(1)
-    expect(sim, "NPC window beats mount", 8)
-    Change(sim, "mounted", false, "PLAYER_MOUNT_DISPLAY_CHANGED"); sim:Advance(1)
-    expect(sim, "dismount with NPC window open stays at 8", 8)
-    sim.Fire("PLAYER_INTERACTION_MANAGER_FRAME_HIDE", 5); sim:Advance(2)
-    expect(sim, "NPC window closed -> normal 13 restored", 13)
-
-    -- Combat beats the NPC window; after combat the window distance returns.
-    sim = S({ interactionZoom = true })
-    sim.Fire("PLAYER_INTERACTION_MANAGER_FRAME_SHOW", 5); sim:Advance(1)
-    Change(sim, "combat", true, "PLAYER_REGEN_DISABLED"); sim:Advance(1)
-    expect(sim, "combat beats NPC window", 25)
-    Change(sim, "combat", false, "PLAYER_REGEN_ENABLED"); sim:Advance(2)
-    expect(sim, "after combat the open NPC window applies again", 8)
-
-    -- Mount indoors: mount wins; dismount indoors -> indoor distance.
-    sim = S({ indoorZoom = true, indoorZoomFactor = 10 })
-    Change(sim, "indoors", true); sim:Advance(1)
-    Change(sim, "mounted", true, "PLAYER_MOUNT_DISPLAY_CHANGED"); sim:Advance(1)
-    expect(sim, "mounted indoors uses the mount distance", 30)
-    Change(sim, "mounted", false, "PLAYER_MOUNT_DISPLAY_CHANGED"); sim:Advance(1)
-    expect(sim, "dismount indoors -> indoor 10", 10)
-
-    -- Indoor beats city (an inn).
-    sim = S({ indoorZoom = true, indoorZoomFactor = 10, cityZoom = true, cityZoomFactor = 14 })
-    Change(sim, "resting", true, "PLAYER_UPDATE_RESTING"); sim:Advance(1)
-    expect(sim, "rested area -> city 14", 14)
-    Change(sim, "indoors", true); sim:Advance(1)
-    expect(sim, "inside the inn -> indoor 10", 10)
-    Change(sim, "indoors", false); sim:Advance(3)
-    expect(sim, "out of the inn, still rested -> city 14", 14)
-
-    -- Mount mode "flying": ground mount does not trigger the mount distance.
-    if sim.ns.Compat.USES_MODERN_API or flavor == "mists" or flavor == "titan" or flavor == "tbc" then
-        sim = S({ mountZoomMode = "flying" })
-        sim.world.flyingMount = false
-        Change(sim, "mounted", true, "PLAYER_MOUNT_DISPLAY_CHANGED"); sim:Advance(1)
-        expect(sim, "flying mode: ground mount keeps 13", 13)
-        Change(sim, "mounted", false, "PLAYER_MOUNT_DISPLAY_CHANGED"); sim:Advance(1)
-        sim.world.flyingMount = true
-        Change(sim, "mounted", true, "PLAYER_MOUNT_DISPLAY_CHANGED"); sim:Advance(1)
-        expect(sim, "flying mode: flying mount -> 30", 30)
-    end
-
-    -- Dismount delay: quick remount does not pump the camera.
-    sim = S({ dismountDelay = 2 })
-    Change(sim, "mounted", true, "PLAYER_MOUNT_DISPLAY_CHANGED"); sim:Advance(1)
-    sim:MarkMoves()
-    Change(sim, "mounted", false, "PLAYER_MOUNT_DISPLAY_CHANGED"); sim:Advance(0.5)
-    Change(sim, "mounted", true, "PLAYER_MOUNT_DISPLAY_CHANGED"); sim:Advance(1)
-    check("remount inside the dismount delay does not move the camera", #sim:MovesSinceMark() == 0,
-        #sim:MovesSinceMark() .. " moves")
-
-    -- Combat while mounted (combat wins), dismount in combat, leave combat.
-    sim = S({})
-    Change(sim, "mounted", true, "PLAYER_MOUNT_DISPLAY_CHANGED"); sim:Advance(1)
-    Change(sim, "combat", true, "PLAYER_REGEN_DISABLED"); sim:Advance(1)
-    expect(sim, "combat beats mount", 25)
-    Change(sim, "mounted", false, "PLAYER_MOUNT_DISPLAY_CHANGED"); sim:Advance(1)
-    Change(sim, "combat", false, "PLAYER_REGEN_ENABLED"); sim:Advance(2)
-    expect(sim, "after combat on foot -> normal (<= 15)", math.min(13, 15))
-
-    -- Legacy cap mode: the wheel limit follows the state distance.
-    sim = NewSim(flavor, { smartZoomLimitsMaxDistance = true })
-    expect(sim, "limit mode: normal 15", 15)
-    sim:Wheel(10); sim:Advance(0.5)
-    check("limit mode: wheel cannot pass the normal distance", sim:Zoom() <= 15.3, "zoom=" .. fmt(sim:Zoom()))
-    Change(sim, "combat", true, "PLAYER_REGEN_DISABLED"); sim:Advance(1)
-    expect(sim, "limit mode: combat 25", 25)
-    Change(sim, "combat", false, "PLAYER_REGEN_ENABLED"); sim:Advance(2)
-    expect(sim, "limit mode: back to 15", 15)
-
-    -- Flight path uses the mount distance only with Mount Zoom on.
-    sim = S({ autoMountZoom = false })
-    Change(sim, "taxi", true, "PLAYER_CONTROL_LOST"); sim:Advance(1)
-    expect(sim, "taxi without Mount Zoom keeps 13", 13)
-    sim = S({})
-    Change(sim, "taxi", true, "PLAYER_CONTROL_LOST"); sim:Advance(1)
-    expect(sim, "taxi with Mount Zoom -> 30", 30)
-    Change(sim, "taxi", false, "PLAYER_CONTROL_GAINED"); sim:Advance(2)
-    expect(sim, "landing -> 13", 13)
-
-    -- Raid outdoors: world distance; world boss (encounter) -> raid distance.
-    sim = S({})
-    Change(sim, "raid", true, "GROUP_ROSTER_UPDATE"); sim:Advance(1)
-    Change(sim, "combat", true, "PLAYER_REGEN_DISABLED"); sim:Advance(1)
-    expect(sim, "outdoor raid group, no boss -> world 25", 25)
-    Change(sim, "encounter", true, "ENCOUNTER_START"); sim:Advance(1)
-    expect(sim, "world boss -> raid 33", math.min(33, sim.maxYards))
-
-    -- Inside a dungeon the dungeon distance applies.
-    sim = S({})
-    sim.world.instance = "party"; sim.world.party = true
-    sim.Fire("ZONE_CHANGED_NEW_AREA"); sim:Advance(1)
-    Change(sim, "combat", true, "PLAYER_REGEN_DISABLED"); sim:Advance(1)
-    expect(sim, "dungeon combat -> 28", 28)
-
-    -- Peek: hold to max, release back.
-    sim = S({})
-    sim:Slash("peek down"); sim:Advance(1)
-    expect(sim, "peek -> max", sim.maxYards)
-    sim.Fire("UNIT_AURA", "player"); sim.Fire("ZONE_CHANGED_NEW_AREA"); sim:Advance(1)
-    expect(sim, "events during peek keep max", sim.maxYards)
-    sim:Slash("peek up"); sim:Advance(1)
-    expect(sim, "peek released -> 13", 13)
-end)
-
--- 10. Random world: Lua errors, and the state always matches the world once
---     it settles.
-scenario("random world", function(flavor)
-    math.randomseed(1234)
-    local fields = { "combat", "mounted", "party", "partyCombat", "indoors", "resting", "taxi", "afk" }
-    local events = { combat = "PLAYER_REGEN_DISABLED", mounted = "PLAYER_MOUNT_DISPLAY_CHANGED",
-        party = "GROUP_ROSTER_UPDATE", partyCombat = "UNIT_FLAGS", indoors = "ZONE_CHANGED_INDOORS",
-        resting = "PLAYER_UPDATE_RESTING", taxi = "PLAYER_CONTROL_LOST", afk = "PLAYER_FLAGS_CHANGED" }
-    for run = 1, 3 do
-        local sim = NewSim(flavor, { indoorZoom = run ~= 2, cityZoom = run ~= 3, interactionZoom = true,
-            afkMode = run == 1, afkDelay = 0, afkHideUI = false, adaptiveCombatReturn = run == 3,
-            zoomRestoreSetting = ({ "adaptive", "always", "never" })[run] })
-        for _ = 1, 100 do
-            local field = fields[math.random(#fields)]
-            sim.world[field] = not sim.world[field]
-            if field == "combat" and not sim.world.combat then sim.Fire("PLAYER_REGEN_ENABLED")
-            else sim.Fire(events[field], field == "partyCombat" and "party1" or nil) end
-            if math.random() < 0.3 then sim:Wheel(math.random(-5, 5)) end
-            if math.random() < 0.1 then sim.Fire("PLAYER_INTERACTION_MANAGER_FRAME_SHOW", 5) end
-            if math.random() < 0.1 then sim.Fire("PLAYER_INTERACTION_MANAGER_FRAME_HIDE", 5) end
-            sim:Advance(math.random() * 2)
-        end
-        -- Settle: end every situation and wait out every delay.
-        for _, field in ipairs(fields) do sim.world[field] = false end
-        sim.Fire("PLAYER_REGEN_ENABLED"); sim.Fire("PLAYER_MOUNT_DISPLAY_CHANGED"); sim.Fire("PLAYER_FLAGS_CHANGED")
-        sim.Fire("PLAYER_INTERACTION_MANAGER_FRAME_HIDE", 5); sim.Fire("PLAYER_CONTROL_GAINED")
-        sim:Advance(12)
-        check("random run " .. run .. " settles in the normal state", sim:State() == "normal",
-            "state=" .. tostring(sim:State()))
-        check("random run " .. run .. " settles within the normal distance", sim:Zoom() <= 15.3,
-            "zoom=" .. fmt(sim:Zoom()))
-    end
-end)
-
--- ---------------------------------------------------------------------------
-scenario("camera ownership during transitions", function(flavor)
-    local sim = NewSim(flavor, { zoomTransitionTime = 1 })
-    Change(sim, "mounted", true, "PLAYER_MOUNT_DISPLAY_CHANGED"); sim:Advance(0.2)
-    sim:DB().autoMountZoom, sim:DB().autoCombatZoom = false, false
-    sim.ns.Functions:AdjustCamera(true)
-    sim:Advance(2)
-    check("manual mode cancels the previous animation", near(sim:Zoom(), 15), fmt(sim:Zoom()))
-
-    sim = NewSim(flavor, { worldCombatReturnDelay = 2, afkMode = true, afkDelay = 0, afkHideUI = false })
-    WheelTo(sim, 12)
-    Change(sim, "combat", true, "PLAYER_REGEN_DISABLED"); sim:Advance(1)
-    Change(sim, "combat", false, "PLAYER_REGEN_ENABLED"); sim:Advance(0.3)
-    sim:Slash("peek down"); sim:Advance(3); sim:Slash("peek up"); sim:Advance(1)
-    check("peek retains the adaptive return destination", near(sim:Zoom(), 12), fmt(sim:Zoom()))
-    WheelTo(sim, 11)
-    Change(sim, "combat", true, "PLAYER_REGEN_DISABLED"); sim:Advance(1)
-    Change(sim, "combat", false, "PLAYER_REGEN_ENABLED"); sim:Advance(0.3)
-    Change(sim, "afk", true, "PLAYER_FLAGS_CHANGED"); sim:Advance(3)
-    Change(sim, "afk", false, "PLAYER_FLAGS_CHANGED"); sim:Advance(1)
-    check("AFK during pending return keeps pre-combat zoom", near(sim:Zoom(), 11), fmt(sim:Zoom()))
-
-    sim = NewSim(flavor, { reactiveZoom = true })
-    sim.ns.ReactiveZoom:Refresh()
-    CameraZoomOut(); CameraZoomIn()
-    sim:Advance(1)
-    check("wheel reversal drops acceleration", near(sim:Zoom(), 13), fmt(sim:Zoom()))
-    WheelTo(sim, 15)
-    CameraZoomOut(); CameraZoomOut(4)
-    check("external zoom clears reactive target", sim.ns.ReactiveZoom:GetStatus().target == nil)
-    WheelTo(sim, 15)
-    Change(sim, "mounted", true, "PLAYER_MOUNT_DISPLAY_CHANGED"); sim:Advance(0.15)
-    sim:DB().reactiveZoom = false
-    sim.ns.ReactiveZoom:Refresh()
-    sim:Advance(1)
-    check("uninstalling wheel easing preserves mount transition", near(sim:Zoom(), 30), fmt(sim:Zoom()))
-
-    if flavor == "retail" then
-        sim = NewSim(flavor, { zoomTransitionTime = 1, smartZoomLimitsMaxDistance = true })
-        Change(sim, "mounted", true, "PLAYER_MOUNT_DISPLAY_CHANGED"); sim:Advance(2)
-        Change(sim, "mounted", false, "PLAYER_MOUNT_DISPLAY_CHANGED"); sim:Advance(0.2)
-        Change(sim, "houseEditor", true, "HOUSE_EDITOR_MODE_CHANGED"); sim:Advance(2)
-        check("editor cancels running zoom and delayed cap", near(sim:Zoom(), 30) and near(sim:Cap(), 30), fmt(sim:Zoom()))
-        Change(sim, "houseEditor", false, "HOUSE_EDITOR_MODE_CHANGED"); sim:Advance(2)
-        check("editor close restores target", near(sim:Zoom(), 15))
-    end
-end)
-
-scenario("optional mount provider disagrees with the client", function(flavor)
-    local sim = NewSim(flavor)
-    LibStub.libs["LibMountInfo-1.1"] = { IsMounted = function() return false end }
-    sim.world.mounted = true
-    sim.ns.Functions:AdjustCamera(true); sim:Advance(1)
-    check("native mount wins over stale library", near(sim:Zoom(), 30))
-    sim.world.form = 3
-    check("mounted player is not a travel form", not sim.ns.Functions:IsTravelFormOnlyActive())
-end)
-
-scenario("saved views and temporary states", function(flavor)
-    local sim = NewSim(flavor, { worldCombatReturnDelay = 2 })
-    Change(sim, "combat", true, "PLAYER_REGEN_DISABLED"); sim:Advance(1)
-    Change(sim, "combat", false, "PLAYER_REGEN_ENABLED"); sim:Advance(0.2)
-    sim.camera.zoom = 19
-    SetView(2); sim:Advance(3)
-    check("SetView supersedes delayed combat return", near(sim:Zoom(), 19), fmt(sim:Zoom()))
-    Change(sim, "mounted", true, "PLAYER_MOUNT_DISPLAY_CHANGED"); sim:Advance(0.15)
-    sim.camera.zoom = 21
-    ResetView(2); sim:Advance(2)
-    check("ResetView supersedes active transition", near(sim:Zoom(), 21), fmt(sim:Zoom()))
-
-    sim = NewSim(flavor, { worldCombatReturnDelay = 3 })
-    WheelTo(sim, 12)
-    Change(sim, "combat", true, "PLAYER_REGEN_DISABLED"); sim:Advance(1)
-    Change(sim, "combat", false, "PLAYER_REGEN_ENABLED"); sim:Advance(0.2)
-    for i = 1, 2 do
-        sim:Slash("peek down"); sim:Advance(0.4); sim:Slash("peek up"); sim:Advance(0.4)
-    end
-    sim:Advance(3)
-    check("repeated peeks keep original deadline and zoom", near(sim:Zoom(), 12), fmt(sim:Zoom()))
-
-    if flavor == "retail" then
-        sim = NewSim(flavor, { dragonRacingRaceFirstPerson = true, actionCamShoulderOutOfCombat = true })
-        local f = sim.ns.Functions
-        f.IsDragonRacingRaceActive = function() return true end
-        f.IsFlyingTravelContext = function() return true end
-        f:AdjustCamera(true); sim:Advance(1)
-        check("first person means zero zoom", near(sim:Zoom(), 0), fmt(sim:Zoom()))
-        sim:Slash("peek down"); sim:Advance(1)
-        f:RequestUpdate(); sim:Advance(1)
-        check("race shoulder update respects peek", near(sim:Zoom(), sim.maxYards), fmt(sim:Zoom()))
-        sim:Slash("peek up"); sim:Advance(1)
-        sim:DB().autoMountZoom = false
-        f:AdjustCamera(true); sim:Advance(1)
-        check("disabled Mount Zoom disables race mode", near(sim:Zoom(), 15), fmt(sim:Zoom()))
-    end
-end)
-
-for _, flavor in ipairs(flavors) do
-    currentFlavor = flavor
-    for _, s in ipairs(scenarios) do
-        local ok, err = pcall(s.fn, flavor)
-        if not ok then check("scenario '" .. s.name .. "' crashed", false, tostring(err)) end
-        local seen = {}
-        for _, sim in ipairs(liveSims) do
-            for _, e in ipairs(sim.errors) do
-                if not seen[e] then
-                    seen[e] = true
-                    check("no Lua error in '" .. s.name .. "'", false, e)
+-- =====================================================================
+-- 2. load / login on every client
+-- =====================================================================
+local function RunLoad()
+    Suite("load", "Завантаження та вхід у гру на всіх клієнтах (sync/deferred CVAR_UPDATE, secret values)")
+    for _, fl in ipairs(Emu.FLAVOR_ORDER) do
+        for _, mode in ipairs(DELIVERY) do
+            for _, restricted in ipairs({ false, true }) do
+                if not restricted or Emu.FLAVORS[fl].modern then
+                    local label = ("%s/%s%s"):format(fl, mode, restricted and "/secret" or "")
+                    local sim = NewSim(fl, { cvarDelivery = mode, restricted = restricted })
+                    Check(#sim.loadProblems == 0, label .. ": TOC resolves", table.concat(sim.loadProblems, "; "))
+                    Check(sim.ns.Functions ~= nil and sim.ns.Database ~= nil and sim.ns.Core ~= nil,
+                        label .. ": modules initialised")
+                    local db = sim:Profile()
+                    Check(db ~= nil, label .. ": profile available")
+                    if db then
+                        Check(near(sim:CapYards(), db.maxZoomFactor, 0.2), label .. ": distance cap applied at login",
+                            ("cap=%.2f db=%.2f"):format(sim:CapYards(), db.maxZoomFactor))
+                    end
+                    SettledInvariants(sim, label, { maxZoomFactor = db and db.maxZoomFactor })
+                    -- login while already in combat (/reload in combat)
+                    local sim2 = Emu.New({ flavor = fl, cvarDelivery = mode, restricted = restricted })
+                    sim2:Login({ combat = true, settle = 3 })
+                    sim2:LeaveCombat(); sim2:Advance(8)
+                    SettledInvariants(sim2, label .. " combat-reload")
                 end
             end
         end
-        liveSims = {}
+        -- saved variables survive a logout/login round trip
+        local sim = NewSim(fl)
+        sim:SetOption("maxZoomFactor", 24)
+        local saved = sim:Logout()
+        local sim2 = NewSim(fl, { savedVariables = saved })
+        Check(near(sim2:Profile().maxZoomFactor, 24, 0.01), fl .. ": Max Distance persists across sessions",
+            tostring(sim2:Profile().maxZoomFactor))
+        Check(near(sim2:CapYards(), 24, 0.2), fl .. ": persisted cap applied at next login", tostring(sim2:CapYards()))
+        CheckClean(sim2, fl .. " relog")
     end
 end
-print(string.format("\n%d checks passed, %d failed", passes, failures))
-os.exit(failures == 0 and 0 or 1)
+
+-- =====================================================================
+-- 3. scenarios: interaction with the game
+-- =====================================================================
+local scenarios = {}
+local function Scenario(name, fn) scenarios[#scenarios + 1] = { name = name, fn = fn } end
+
+Scenario("max distance slider and external changes", function(sim, label)
+    sim:SetOption("maxZoomFactor", 20); sim:Advance(1)
+    Check(near(sim:CapYards(), 20, 0.2), label .. ": slider writes the cap", tostring(sim:CapYards()))
+    sim:SetOption("maxZoomFactor", sim.maxYards); sim:Advance(1)
+    Check(near(sim:CapYards(), sim.maxYards, 0.2), label .. ": slider to maximum", tostring(sim:CapYards()))
+    -- The game's own slider / another addon / the console changes the cap.
+    sim:ExternalSetCVar("cameraDistanceMaxZoomFactor", 1.2); sim:Advance(1)
+    local yards = 1.2 * sim.ratio
+    Check(near(sim:Profile().maxZoomFactor, yards, 0.2), label .. ": external cap change adopted as Max Distance",
+        tostring(sim:Profile().maxZoomFactor))
+    Check(near(sim:CapYards(), yards, 0.2), label .. ": external cap not fought", tostring(sim:CapYards()))
+    SettledInvariants(sim, label, { maxZoomFactor = yards })
+end)
+
+Scenario("mount zoom does not change saved Max Distance", function(sim, label)
+    sim:SetOption("maxZoomFactor", 20)
+    sim:SetOption("autoMountZoom", true)
+    sim:SetOption("mountZoomFactor", 35)
+    sim:Advance(2)
+    sim:Mount(1); sim:Advance(5)
+    Check(near(sim:Zoom(), 35, 0.3), label .. ": camera moves to mount distance", ("zoom=%.2f"):format(sim:Zoom()))
+    sim:Dismount(); sim:Advance(8)
+    -- Back to the Normal Distance (minZoomFactor, 50 yd by default on Classic).
+    local normal = math.min(sim:Profile().minZoomFactor or 0, sim:CapYards())
+    Check(not near(sim:Zoom(), 35, 0.3) and near(sim:Zoom(), normal, 0.6), label .. ": camera returns after dismount",
+        ("zoom=%.2f normal=%.2f"):format(sim:Zoom(), normal))
+    SettledInvariants(sim, label, { maxZoomFactor = 20 })
+end)
+
+Scenario("combat zoom in and out", function(sim, label)
+    sim:SetOption("maxZoomFactor", sim.maxYards)
+    sim:SetOption("autoCombatZoom", true)
+    sim:SetOption("ctxSlider_world", 30)
+    sim:Advance(2)
+    local before = sim:Zoom()
+    sim:EnterCombat(); sim:Advance(3)
+    Check(near(sim:Zoom(), 30, 0.3), label .. ": combat distance reached", ("zoom=%.2f"):format(sim:Zoom()))
+    sim:LeaveCombat(); sim:Advance(10)
+    Check(not near(sim:Zoom(), 30, 0.3) or near(before, 30, 0.3), label .. ": camera leaves combat distance",
+        ("zoom=%.2f before=%.2f"):format(sim:Zoom(), before))
+    SettledInvariants(sim, label, { maxZoomFactor = sim.maxYards })
+end)
+
+Scenario("group combat with secret unit data", function(sim, label)
+    sim:SetOption("autoCombatZoom", true)
+    sim:Party(4)
+    sim:Advance(1)
+    sim:MemberCombat(2, true); sim:Advance(2)
+    sim:Fire("UNIT_FLAGS", "partypet2"); sim:Fire("UNIT_FLAGS", "raidpet1"); sim:Fire("UNIT_FLAGS", "target")
+    sim:MemberCombat(2, false); sim:Advance(6)
+    sim:Raid(20); sim:Advance(1)
+    sim:MemberCombat(7, true); sim:Advance(2)
+    sim:MemberCombat(7, false); sim:Advance(6)
+    sim:Party(0); sim:Advance(3)
+    SettledInvariants(sim, label)
+end)
+
+Scenario("instances and zones", function(sim, label)
+    sim:SetOption("autoCombatZoom", true)
+    sim:SetOption("indoorZoom", true)
+    sim:EnterInstance("party", 23); sim:Advance(2)
+    sim:EnterCombat(); sim:Advance(2); sim:LeaveCombat(); sim:Advance(4)
+    sim:EnterInstance("raid", 16); sim:Advance(2)
+    sim.world.encounter = true; sim:Fire("ENCOUNTER_START", 1, "Boss", 16, 20); sim:Advance(2)
+    sim.world.encounter = false; sim:Fire("ENCOUNTER_END", 1, "Boss", 16, 20, 1); sim:Advance(2)
+    sim:LeaveInstance(); sim:Advance(2)
+    sim:SetIndoors(true); sim:Advance(3); sim:SetIndoors(false); sim:Advance(4)
+    sim:SetResting(true); sim:Advance(1); sim:SetResting(false); sim:Advance(6)
+    SettledInvariants(sim, label)
+end)
+
+-- NPC windows: the client closes them on its own and the HIDE event can be
+-- lost, carry another type, or a nil/secret payload. The camera must come back
+-- and later states (mount, combat return) must keep working.
+local INTERACTION_CASES = {
+    { "normal open/close", function(s) s:OpenInteraction(5); s:Advance(3); s:CloseInteraction(5) end },
+    { "HIDE lost", function(s) s:OpenInteraction(5); s:Advance(3); s:CloseInteraction(5, { event = false }) end },
+    { "HIDE with another bank type", function(s) s:OpenInteraction(8); s:Advance(3); s:CloseInteraction(8, { reportType = 68 }) end },
+    { "HIDE with nil type", function(s) s:OpenInteraction(5); s:Advance(3); s:CloseInteraction(5, { nilType = true }) end },
+    { "HIDE with secret type", function(s) s:OpenInteraction(5); s:Advance(3); s:CloseInteraction(5, { secret = true }) end },
+    { "gossip -> merchant", function(s)
+        s:OpenInteraction(3); s:Advance(2); s:CloseInteraction(3); s:OpenInteraction(5); s:Advance(2); s:CloseInteraction(5) end },
+    { "gossip -> quest without gossip HIDE", function(s)
+        s:OpenInteraction(3); s:Advance(2); s:CloseInteraction(3, { event = false }); s:OpenInteraction(4); s:Advance(2)
+        s:CloseInteraction(4) end },
+    { "closed by combat", function(s)
+        s:OpenInteraction(5); s:Advance(2); s:EnterCombat(); s:CloseInteraction(5, { event = false }); s:Advance(2); s:LeaveCombat() end },
+    { "closed by mounting", function(s)
+        s:OpenInteraction(3); s:Advance(2); s:Mount(1); s:CloseInteraction(3, { event = false }); s:Advance(3); s:Dismount() end },
+    { "flight master -> taxi", function(s)
+        s:OpenInteraction(3); s:Advance(1); s:CloseInteraction(3); s:OpenInteraction(6); s:Advance(1); s:CloseInteraction(6) end },
+    { "mailbox and bank together", function(s)
+        s:OpenInteraction(17); s:OpenInteraction(8); s:Advance(2); s:CloseInteraction(17); s:Advance(1); s:CloseInteraction(8) end },
+    { "mailbox HIDE lost", function(s) s:OpenInteraction(17); s:Advance(2); s:CloseInteraction(17, { event = false }) end },
+    { "same window reopened", function(s)
+        s:OpenInteraction(5); s:Advance(1); s:CloseInteraction(5, { event = false }); s:OpenInteraction(5); s:Advance(1)
+        s:CloseInteraction(5) end },
+    { "peek while talking", function(s)
+        s:OpenInteraction(5); s:Advance(2); s:Binding("MAXCAMDIST_PEEK", "down"); s:Advance(1)
+        s:CloseInteraction(5, { event = false }); s:Binding("MAXCAMDIST_PEEK", "up") end },
+    { "death while talking", function(s)
+        s:OpenInteraction(5); s:Advance(2); s.world.dead = true; s:CloseInteraction(5, { event = false })
+        s:Fire("PLAYER_DEAD"); s:Advance(2); s.world.dead = false; s:Fire("PLAYER_ALIVE") end },
+    { "loading screen while talking", function(s)
+        s:OpenInteraction(5); s:Advance(2); s:CloseInteraction(5, { event = false }); s:EnterInstance("party", 1)
+        s:Advance(2); s:LeaveInstance() end },
+}
+
+local function RunInteractions()
+    Suite("interactions", "Вікна NPC: відкриття, автоматичне закриття, втрачені/чужі/secret події HIDE")
+    local variants = {
+        { name = "api", extra = {} },
+        { name = "no-api", extra = { noInteractionManager = true } },
+        { name = "secret-api", extra = { secretInteraction = true }, modernOnly = true },
+    }
+    for _, fl in ipairs(Emu.FLAVOR_ORDER) do
+        for _, mode in ipairs(DELIVERY) do
+            for _, v in ipairs(variants) do
+                if not v.modernOnly or Emu.FLAVORS[fl].modern then
+                    for _, c in ipairs(INTERACTION_CASES) do
+                        local label = ("[%s] %s/%s/%s"):format(c[1], fl, mode, v.name)
+                        local ok, err = pcall(function()
+                            local o = { cvarDelivery = mode, restricted = Emu.FLAVORS[fl].modern }
+                            for k, x in pairs(v.extra) do o[k] = x end
+                            local sim = NewSim(fl, o)
+                            sim:SetOption("autoCombatZoom", true)
+                            sim:SetOption("autoMountZoom", true)
+                            sim:SetOption("mountZoomFactor", 33)
+                            sim:SetOption("interactionZoom", true)
+                            sim:SetOption("interactionZoomFactor", 8)
+                            sim:Advance(6)
+                            local base = sim:Zoom()
+                            sim:OpenInteraction(5); sim:Advance(3)
+                            Check(near(sim:Zoom(), 8, 0.3), label .. ": camera moves in while talking", ("zoom=%.2f"):format(sim:Zoom()))
+                            sim:CloseInteraction(5); sim:Advance(5)
+                            c[2](sim)
+                            sim:Advance(8)
+                            local F = sim.ns.Functions
+                            Check(not F:IsInteractionActive(), label .. ": addon knows every window closed")
+                            Check(near(sim:Zoom(), base, 0.6), label .. ": camera back to the previous distance",
+                                ("zoom=%.2f base=%.2f"):format(sim:Zoom(), base))
+                            -- later states must still work
+                            sim:Mount(1); sim:Advance(5)
+                            Check(near(sim:Zoom(), 33, 0.6), label .. ": mount zoom works afterwards", ("zoom=%.2f"):format(sim:Zoom()))
+                            sim:Dismount(); sim:Advance(8)
+                            Check(near(sim:Zoom(), base, 0.6), label .. ": dismount returns afterwards", ("zoom=%.2f"):format(sim:Zoom()))
+                            SettledInvariants(sim, label)
+                        end)
+                        Check(ok, label .. ": case ran to completion", err)
+                    end
+                end
+            end
+        end
+    end
+end
+
+Scenario("AFK mode hides and restores the UI, combat exits it before lockdown", function(sim, label)
+    sim:SetOption("enableAFK", true)
+    sim:SetAFK(true); sim:Advance(6)
+    Check(sim.ns.Functions:IsAfkModeActive(), label .. ": AFK mode entered")
+    Check(not sim.env.UIParent:IsShown(), label .. ": UI hidden while AFK")
+    sim:EnterCombat(); sim:Advance(1)
+    Check(sim.env.UIParent:IsShown(), label .. ": UI back as soon as combat starts")
+    sim:LeaveCombat(); sim:Advance(6)
+    sim:SetAFK(false); sim:Advance(4)
+    Check(not sim.ns.Functions:IsAfkModeActive(), label .. ": AFK mode left")
+    -- AFK again, leave with Escape on the safe-exit frame
+    sim:SetAFK(true); sim:Advance(6)
+    local exit = sim.env.MCD_SafeExitFrame
+    if exit and exit._scripts.OnKeyDown then sim:Call(exit._scripts.OnKeyDown, exit, "W"); sim:Call(exit._scripts.OnKeyDown, exit, "ESCAPE") end
+    sim:Advance(3)
+    Check(sim.env.UIParent:IsShown(), label .. ": Escape restores the UI")
+    sim:SetAFK(false); sim:Advance(4)
+    SettledInvariants(sim, label)
+end)
+
+Scenario("peek key", function(sim, label)
+    sim:SetOption("autoCombatZoom", true)
+    local before = sim:Zoom()
+    sim:Binding("MAXCAMDIST_PEEK", "down"); sim:Advance(2)
+    sim:Binding("MAXCAMDIST_PEEK", "up"); sim:Advance(4)
+    Check(near(sim:Zoom(), before, 0.6), label .. ": camera back after peek", ("zoom=%.2f before=%.2f"):format(sim:Zoom(), before))
+    -- peek held while combat starts and ends
+    sim:Binding("MAXCAMDIST_PEEK", "down"); sim:Advance(1)
+    sim:EnterCombat(); sim:Advance(1)
+    sim:Binding("MAXCAMDIST_PEEK", "up"); sim:Advance(1)
+    sim:LeaveCombat(); sim:Advance(8)
+    SettledInvariants(sim, label)
+end)
+
+Scenario("reactive zoom wheel", function(sim, label)
+    sim:SetOption("reactiveZoom", true); sim:Advance(1)
+    local z0 = sim:Zoom()
+    sim:Wheel(-3); sim:Advance(2)
+    Check(sim:Zoom() < z0 - 0.5, label .. ": wheel zooms in", ("%.2f -> %.2f"):format(z0, sim:Zoom()))
+    local z1 = sim:Zoom()
+    sim:Wheel(6); sim:Advance(2)
+    Check(sim:Zoom() > z1 + 0.5, label .. ": wheel zooms out", ("%.2f -> %.2f"):format(z1, sim:Zoom()))
+    -- wheel during combat and during a smart-zoom transition
+    sim:SetOption("autoCombatZoom", true)
+    sim:EnterCombat(); sim:Wheel(-2); sim:Advance(0.2); sim:Wheel(2); sim:LeaveCombat(); sim:Advance(8)
+    sim:SetOption("reactiveZoom", false); sim:Advance(1)
+    sim:Wheel(-2); sim:Advance(2)
+    SettledInvariants(sim, label)
+end)
+
+Scenario("shoulder offset ActionCam is restored on logout", function(sim, label)
+    local before = {
+        over = sim.env.GetCVar("test_cameraOverShoulder"),
+        pitch = sim.env.GetCVar("test_cameraDynamicPitch"),
+        centered = sim.env.GetCVar("CameraKeepCharacterCentered"),
+    }
+    sim:SetOption("enableShoulderOutOfCombat", true)
+    sim:SetOption("enableDynamicPitch", true)
+    sim:Advance(3)
+    sim:Binding("MAXCAMDIST_SWAP_SHOULDER"); sim:Advance(1)
+    sim:Binding("MAXCAMDIST_CENTER_SHOULDER"); sim:Advance(1)
+    sim:Binding("MAXCAMDIST_TOGGLE_SHOULDER"); sim:Advance(1)
+    sim:Binding("MAXCAMDIST_TOGGLE_SHOULDER"); sim:Advance(1)
+    sim:Mount(2); sim:Advance(2); sim:Dismount(); sim:Advance(2)
+    sim:EnterCombat(); sim:Advance(1); sim:LeaveCombat(); sim:Advance(3)
+    sim:Wheel(-4); sim:Advance(3)
+    CheckClean(sim, label .. " in use")
+    sim:Logout()
+    Check(sim.env.GetCVar("test_cameraOverShoulder") == before.over, label .. ": test_cameraOverShoulder restored",
+        tostring(sim.env.GetCVar("test_cameraOverShoulder")) .. " vs " .. tostring(before.over))
+    Check(sim.env.GetCVar("test_cameraDynamicPitch") == before.pitch, label .. ": test_cameraDynamicPitch restored",
+        tostring(sim.env.GetCVar("test_cameraDynamicPitch")) .. " vs " .. tostring(before.pitch))
+    Check(near(sim:GetCVarNumber("cameraZoomSpeed"), 20, 0.001), label .. ": cameraZoomSpeed saved clean")
+    CheckClean(sim, label)
+end)
+
+Scenario("logout in the middle of a camera transition", function(sim, label)
+    sim:SetOption("autoCombatZoom", true)
+    sim:SetOption("ctxSlider_world", 8)
+    sim:SetOption("zoomTransition", 3)
+    sim:EnterCombat(); sim:Advance(0.3)
+    sim:Logout()
+    Check(near(sim:GetCVarNumber("cameraZoomSpeed"), 20, 0.001), label .. ": cameraZoomSpeed restored before Config.wtf is saved",
+        tostring(sim:GetCVarNumber("cameraZoomSpeed")))
+    CheckClean(sim, label)
+end)
+
+Scenario("settings window in combat (standalone and inside the game's Settings)", function(sim, label)
+    for _, how in ipairs({ "standalone", "embedded" }) do
+        local l = label .. " " .. how
+        if how == "standalone" then sim:Slash("config") else sim.env.Settings.OpenToCategory(1) end
+        sim:Advance(0.5)
+        local UI = sim.ns.SettingsWindow
+        local w = sim.env.MaxCameraDistanceSettingsWindow
+        Check(w and w:IsVisible(), l .. ": window opens")
+        UI.search:SetText("reload"); sim:Advance(0.5)
+        local overlay
+        for _, f in ipairs(UI.pools.execute or {}) do
+            if f.row and f.row.option.secureMacro and f.secure and f.secure:IsVisible() then overlay = f.secure end
+        end
+        Check(overlay ~= nil, l .. ": secure /reload button available out of combat")
+        sim:EnterCombat(); sim:Advance(0.5)
+        Check(not sim.IsProtected(w), l .. ": window is not protected during combat")
+        Check(not sim.IsProtected(sim.env.SettingsPanel), l .. ": game SettingsPanel is not made protected")
+        UI.search:SetText(""); sim:Advance(0.5)
+        UI:SelectPage("profiles"); sim:Advance(0.3)
+        for _, f in ipairs(UI.pools.execute or {}) do
+            if f.row and not f.row.option.secureMacro then
+                Check(not (f.secure and f.secure:IsVisible()), l .. ": pooled row '" .. tostring(f.row.name) .. "' has no stale /reload overlay")
+            end
+        end
+        UI.scroll:SetVerticalScroll(300); sim:Advance(0.3)
+        if how == "standalone" then w:Hide() else sim.env.SettingsPanel:Hide() end
+        sim:Advance(0.5)
+        Check(not w:IsVisible(), l .. ": window closes in combat")
+        sim:LeaveCombat(); sim:Advance(1)
+        if how == "standalone" then sim:Slash("config") else sim.env.Settings.OpenToCategory(1) end
+        UI.search:SetText("reload"); sim:Advance(0.5)
+        local back
+        for _, f in ipairs(UI.pools.execute or {}) do
+            if f.row and f.row.option.secureMacro and f.secure and f.secure:IsVisible() then back = true end
+        end
+        Check(back, l .. ": /reload overlay re-attached after combat")
+        UI.search:SetText(""); sim:Advance(0.3)
+        if how == "standalone" then w:Hide() else sim.env.SettingsPanel:Hide() end
+        sim:Advance(0.3)
+    end
+    SettledInvariants(sim, label)
+end)
+
+Scenario("every settings control (UI sweep)", function(sim, label)
+    -- Switch every feature on first so their pages are not greyed out.
+    for _, key in ipairs({ "autoCombatZoom", "autoMountZoom", "enableAFK", "reactiveZoom", "indoorZoom",
+        "interactionZoom", "cityZoom", "enableShoulderOutOfCombat", "enableDebug" }) do
+        if sim:FindOption(key) then sim:SetOption(key, true) end
+    end
+    sim:Advance(0.1) -- deliberately read the slider while transitions run
+    local zoomSpeed = sim:GetOption("reactiveZoomSpeed") or 20
+    sim:Slash("config"); sim:Advance(0.3)
+    local UI = sim.ns.SettingsWindow
+    local controls = 0
+    for _, page in ipairs(UI:GetPages()) do
+        UI:SelectPage(page.key); sim:Advance(0.1)
+        for _, row in ipairs(UI.rows or {}) do
+            local o = row.option
+            if not row.disabled and o.set and (o.type == "toggle" or o.type == "range" or o.type == "select") then
+                local info = row.info
+                local ok, err = pcall(function()
+                    if o.type == "toggle" then
+                        local v = UI:Evaluate(o, "get", info, false)
+                        o.set(info, not v); o.set(info, v and true or false)
+                    elseif o.type == "range" then
+                        local cur = UI:Evaluate(o, "get", info, o.min) or o.min
+                        o.set(info, o.max); o.set(info, o.min); o.set(info, cur)
+                    elseif o.type == "select" and o.mcdPage == nil then
+                        local values = UI:Evaluate(o, "values", info, {})
+                        local cur = UI:Evaluate(o, "get", info, nil)
+                        for key in pairs(values) do
+                            if info[#info] ~= "delete" and info[#info] ~= "copy" and info[#info] ~= "choose" then o.set(info, key) end
+                        end
+                        if cur ~= nil and values[cur] and info[#info] ~= "delete" then o.set(info, cur) end
+                    end
+                end)
+                controls = controls + 1
+                Check(ok, label .. ": control " .. table.concat(info, ".") .. " works", err)
+                sim:Advance(0.05)
+            end
+        end
+    end
+    Check(controls > 60, label .. ": sweep reached the controls", tostring(controls))
+    for _, key in ipairs({ "quickStartHealer", "quickStartMelee", "quickStartGatherer", "quickStartMinimal",
+        "comfortApply", "comfortRestore", "perfReset", "shoulderOffsetSwap", "shoulderOffsetCenter", "shoulderOffsetReset" }) do
+        if sim:FindOption(key) or true then sim:RunOption(key) end
+        sim:Advance(0.3)
+    end
+    sim:Advance(10)
+    SettledInvariants(sim, label, { allowOnUpdate = { MaxCameraDistanceSettingsWindow = true }, zoomSpeed = zoomSpeed })
+end)
+
+Scenario("slash commands and key bindings", function(sim, label)
+    for _, cmd in ipairs({ "", "help", "status", "perf", "perf reset", "deps", "gamepad", "gamepad cvars",
+        "autozoom", "autozoom", "automount on", "automount off", "preset next", "preset prev", "peek",
+        "comfort on", "comfort off", "shoulder toggle", "shoulder swap", "shoulder center", "fastzoom", "slowzoom",
+        "debug on", "debug off", "unknowncommand", "config" }) do
+        sim:Slash(cmd); sim:Advance(0.2)
+    end
+    for name in pairs(sim.bindings) do
+        sim:Binding(name, "down"); sim:Advance(0.1)
+        sim:Binding(name, "up"); sim:Advance(0.1)
+    end
+    local w = sim.env.MaxCameraDistanceSettingsWindow
+    if w then w:Hide() end
+    sim.env.SettingsPanel:Hide()
+    sim:Advance(10)
+    SettledInvariants(sim, label)
+end)
+
+Scenario("every interface language", function(sim, label)
+    local opt = sim:FindOption("languageOverride")
+    local values = opt and opt.node.values
+    if type(values) == "function" then values = values({ "languageOverride" }) end
+    local n = 0
+    for code in pairs(values or {}) do
+        sim:SetOption("languageOverride", code); n = n + 1
+        sim:Slash("status"); sim:Slash("config"); sim:Advance(0.2)
+    end
+    Check(n >= 5, label .. ": all languages offered", tostring(n))
+    sim:SetOption("languageOverride", "client")
+    local w = sim.env.MaxCameraDistanceSettingsWindow
+    if w then w:Hide() end
+    sim:Advance(6)
+    SettledInvariants(sim, label)
+end)
+
+Scenario("profile reset and spec switch", function(sim, label)
+    sim:SetOption("autoCombatZoom", true)
+    sim:SetOption("maxZoomFactor", 22)
+    sim:RunOption("resetBtn"); sim:Advance(3)
+    local db = sim:Profile()
+    Check(db.autoCombatZoom == false, label .. ": profile reset restores defaults")
+    Check(near(sim:CapYards(), db.maxZoomFactor, 0.2), label .. ": cap follows reset profile",
+        ("cap=%.2f db=%.2f"):format(sim:CapYards(), db.maxZoomFactor))
+    sim.world.spec = 2
+    sim:Fire("ACTIVE_TALENT_GROUP_CHANGED", 2, 1)
+    if sim.modern then sim:Fire("ACTIVE_PLAYER_SPECIALIZATION_CHANGED") end
+    sim:Advance(4)
+    SettledInvariants(sim, label)
+end)
+
+local function RunScenarios()
+    Suite("scenarios", "Сценарії взаємодії з грою (усі клієнти × синхронна/відкладена доставка CVAR_UPDATE)")
+    for _, sc in ipairs(scenarios) do
+        for _, fl in ipairs(Emu.FLAVOR_ORDER) do
+            for _, mode in ipairs(DELIVERY) do
+                local label = ("[%s] %s/%s"):format(sc.name, fl, mode)
+                local ok, err = pcall(function()
+                    local sim = NewSim(fl, { cvarDelivery = mode, restricted = Emu.FLAVORS[fl].modern })
+                    sc.fn(sim, label)
+                end)
+                Check(ok, label .. ": scenario ran to completion", err)
+            end
+        end
+    end
+end
+
+-- =====================================================================
+-- 4. random fuzzing of event/action sequences
+-- =====================================================================
+local ACTIONS = {
+    function(sim) sim:EnterCombat() end,
+    function(sim) sim:LeaveCombat() end,
+    function(sim) sim:Mount(math.random(1, 3)) end,
+    function(sim) sim:Dismount() end,
+    function(sim) sim.world.flying = not sim.world.flying; sim:Fire("PLAYER_IS_GLIDING_CHANGED", sim.world.flying) end,
+    function(sim) sim:SetAFK(not sim.world.afk) end,
+    function(sim) sim:SetIndoors(not sim.world.indoors) end,
+    function(sim) sim:SetResting(not sim.world.resting) end,
+    function(sim) sim:Party(math.random(0, 4)) end,
+    function(sim) sim:Raid(math.random(0, 25)) end,
+    function(sim) if #sim.world.members > 0 then sim:MemberCombat(math.random(1, #sim.world.members), math.random() < 0.5) end end,
+    function(sim) sim:EnterInstance(({ "party", "raid", "pvp", "arena", "scenario" })[math.random(1, 5)], math.random(1, 23)) end,
+    function(sim) sim:LeaveInstance() end,
+    function(sim) sim:Wheel(math.random(-4, 4)) end,
+    function(sim) sim:Binding("MAXCAMDIST_PEEK", "down") end,
+    function(sim) sim:Binding("MAXCAMDIST_PEEK", "up") end,
+    function(sim) sim:Binding("MAXCAMDIST_TOGGLE_SHOULDER") end,
+    function(sim) sim:Binding("MAXCAMDIST_NEXT_PRESET") end,
+    function(sim) sim:Binding("MAXCAMDIST_TOGGLE_COMBAT_ZOOM") end,
+    function(sim) sim:Binding("MAXCAMDIST_TOGGLE_MOUNT_ZOOM") end,
+    function(sim)
+        local v = math.random(5, sim.maxYards)
+        sim:SetOption("maxZoomFactor", v)
+        sim.expectedMax = sim:Profile().maxZoomFactor -- whatever the slider stored
+    end,
+    function(sim) sim:SetOption("ctxSlider_world", math.random(5, sim.maxYards)) end,
+    function(sim) sim:SetOption("mountZoomFactor", math.random(5, sim.maxYards)) end,
+    function(sim) sim:SetOption("reactiveZoom", math.random() < 0.5) end,
+    function(sim) sim:SetOption("enableShoulderOutOfCombat", math.random() < 0.5) end,
+    function(sim) sim:SetOption("enableAFK", math.random() < 0.5) end,
+    function(sim) sim:SetOption("smartZoomLimitsMaxDistance", math.random() < 0.5) end,
+    function(sim) sim:SetOption("zoomRestoreSetting", ({ "never", "adaptive", "always" })[math.random(1, 3)]) end,
+    function(sim)
+        local before = sim:Profile().maxZoomFactor
+        sim:ExternalSetCVar("cameraDistanceMaxZoomFactor", math.random(10, 26) / 10)
+        sim:Advance(0.1) -- let a deferred CVAR_UPDATE arrive
+        -- An external change may legitimately become the new Max Distance; the
+        -- addon's own temporary caps never may. Accept the value the event set.
+        if sim:Profile().maxZoomFactor ~= before then sim.expectedMax = sim:Profile().maxZoomFactor end
+    end,
+    function(sim) sim:ExternalSetCVar("cameraZoomSpeed", 20) end,
+    function(sim) sim:ExternalSetCVar("test_cameraOverShoulder", math.random(-2, 2)) end,
+    function(sim) sim:ExternalSetCVar("CameraKeepCharacterCentered", math.random(0, 1)) end,
+    function(sim)
+        local shown = math.random() < 0.5
+        sim:Fire(shown and "PLAYER_INTERACTION_MANAGER_FRAME_SHOW" or "PLAYER_INTERACTION_MANAGER_FRAME_HIDE", 5)
+    end,
+    function(sim) sim.world.dead = not sim.world.dead; sim:Fire(sim.world.dead and "PLAYER_DEAD" or "PLAYER_ALIVE") end,
+    function(sim) sim.world.taxi = not sim.world.taxi; sim:Fire("PLAYER_CONTROL_LOST"); sim:Fire("PLAYER_CONTROL_GAINED") end,
+    function(sim)
+        local w = sim.env.MaxCameraDistanceSettingsWindow
+        if w and w:IsShown() then w:Hide() else sim:Slash("config") end
+    end,
+    function(sim) sim:Fire("CVAR_UPDATE", "cameraView", "2") end,
+    function(sim) sim:SetOption("interactionZoom", math.random() < 0.7) end,
+    function(sim) sim:OpenInteraction(({ 3, 4, 5, 6, 8, 17, 21, 68 })[math.random(1, 8)]) end,
+    function(sim)
+        local open = {}
+        for t in pairs(sim.world.interactions) do open[#open + 1] = t end
+        if #open == 0 then return end
+        local t = open[math.random(1, #open)]
+        local r = math.random(1, 4)
+        sim:CloseInteraction(t, ({ {}, { event = false }, { nilType = true }, { secret = true } })[r])
+    end,
+    function(sim) sim:Advance(math.random() * 4) end,
+}
+
+local function RunFuzz()
+    Suite("fuzz", "Фазинг: випадкові послідовності подій та дій гравця з перевіркою інваріантів")
+    local runs = opts.quick and 3 or 12
+    local steps = opts.quick and 60 or 160
+    local baseSeed = opts.seed or 20261214
+    for _, fl in ipairs(Emu.FLAVOR_ORDER) do
+        for _, mode in ipairs(DELIVERY) do
+            for r = 1, runs do
+                local seed = baseSeed + r * 7919 + #fl * 131 + (mode == "sync" and 0 or 17)
+                math.randomseed(seed)
+                local label = ("%s/%s seed=%d"):format(fl, mode, seed)
+                local ok, err = pcall(function()
+                    local sim = NewSim(fl, { cvarDelivery = mode, restricted = Emu.FLAVORS[fl].modern and r % 2 == 0 })
+                    sim.expectedMax = sim:Profile().maxZoomFactor
+                    local trail = {}
+                    for i = 1, steps do
+                        local idx = math.random(1, #ACTIONS)
+                        trail[#trail + 1] = idx
+                        ACTIONS[idx](sim)
+                        sim:Advance(math.random() * 0.5)
+                        local db = sim:Profile()
+                        if not near(db.maxZoomFactor, sim.expectedMax, 0.1) then
+                            Check(false, label .. ": saved Max Distance changed only by the player (step " .. i .. ")",
+                                ("db=%s expected=%s actions=%s"):format(tostring(db.maxZoomFactor), tostring(sim.expectedMax),
+                                    table.concat(trail, ",")))
+                            return
+                        end
+                        if #sim.errors > 0 or #sim.blocked > 0 then
+                            Check(false, label .. ": clean after step " .. i,
+                                "actions=" .. table.concat(trail, ",") .. "\n" .. describeErrors(sim) .. describeBlocked(sim))
+                            return
+                        end
+                    end
+                    -- the addon's view of NPC windows must match the client's
+                    sim:Advance(1)
+                    local clientOpen = false
+                    for t in pairs(sim.world.interactions) do
+                        if sim.ns.Functions:IsZoomInteractionType(t) then clientOpen = true end
+                    end
+                    Check(sim.ns.Functions:IsInteractionActive() == clientOpen, label .. ": NPC window state matches the client",
+                        "addon=" .. tostring(sim.ns.Functions:IsInteractionActive()) .. " client=" .. tostring(clientOpen))
+                    for t in pairs(sim.world.interactions) do sim:CloseInteraction(t, { event = math.random() < 0.5 }) end
+                    -- settle: out of combat, not AFK, no keys held, window closed
+                    sim:Binding("MAXCAMDIST_PEEK", "up")
+                    if sim.world.inCombat then sim:LeaveCombat() end
+                    if sim.world.afk then sim:SetAFK(false) end
+                    local w = sim.env.MaxCameraDistanceSettingsWindow
+                    if w then w:Hide() end
+                    sim:Advance(20)
+                    SettledInvariants(sim, label)
+                    local saved = sim:Logout()
+                    Check(near(sim:GetCVarNumber("cameraZoomSpeed"), 20, 0.001), label .. ": clean cameraZoomSpeed at logout")
+                    local relog = NewSim(fl, { cvarDelivery = mode, savedVariables = saved })
+                    CheckClean(relog, label .. " relog")
+                end)
+                Check(ok, label .. ": fuzz run completed", err)
+            end
+        end
+    end
+end
+
+-- =====================================================================
+-- main
+-- =====================================================================
+local started = os.clock()
+local plan = {
+    { "static", RunStatic }, { "load", RunLoad }, { "scenarios", RunScenarios },
+    { "interactions", RunInteractions }, { "fuzz", RunFuzz },
+}
+for _, step in ipairs(plan) do
+    if not opts.only or opts.only == step[1] then
+        print("== " .. step[1])
+        step[2]()
+        print(("   %d passed, %d failed"):format(current.passed, current.failed))
+    end
+end
+
+local totalPassed, totalFailed = 0, 0
+for _, s in ipairs(suites) do totalPassed, totalFailed = totalPassed + s.passed, totalFailed + s.failed end
+local elapsed = os.clock() - started
+print(("\nTOTAL: %d checks passed, %d failed (%.1fs)"):format(totalPassed, totalFailed, elapsed))
+
+if opts.report then
+    local lines = {
+        "# Звіт діагностики Max Camera Distance",
+        "",
+        "Згенеровано `lua5.1 diagnostics/run.lua --report`. Система перевірок нова: статичний аналізатор",
+        "(`diagnostics/static.lua`) і суворий емулятор клієнта WoW (`diagnostics/emu.lua`), який завантажує",
+        "справжні файли аддона в порядку TOC/XML і моделює combat lockdown, захищені фрейми, secret values",
+        "та синхронну й відкладену доставку `CVAR_UPDATE` на клієнтах Retail, Classic Era, TBC, Titan, Mists і Forever.",
+        "",
+        ("**Разом: %d перевірок пройдено, %d провалено.**"):format(totalPassed, totalFailed),
+        "",
+        "| Набір | Опис | Пройдено | Провалено |",
+        "|---|---|---:|---:|",
+    }
+    for _, s in ipairs(suites) do
+        lines[#lines + 1] = ("| %s | %s | %d | %d |"):format(s.name, s.title, s.passed, s.failed)
+    end
+    for _, s in ipairs(suites) do
+        if s.note then lines[#lines + 1] = ""; lines[#lines + 1] = "- " .. s.note end
+        for _, f in ipairs(s.failures) do
+            lines[#lines + 1] = "- ❌ " .. f.name .. (f.detail and (": `" .. tostring(f.detail):gsub("\n", " / ") .. "`") or "")
+        end
+    end
+    local notes = Emu.ReadFile(ROOT .. "/diagnostics/FINDINGS.md")
+    if notes then lines[#lines + 1] = ""; lines[#lines + 1] = notes end
+    local f = io.open(ROOT .. "/diagnostics/REPORT.md", "wb")
+    f:write(table.concat(lines, "\n"), "\n")
+    f:close()
+    print("report written to diagnostics/REPORT.md")
+end
+
+os.exit(totalFailed == 0 and 0 or 1)
