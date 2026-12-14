@@ -412,7 +412,7 @@ L["DEBUG_LEVEL_INFO"] = "Інформація"
 L["DEBUG_LEVEL_DEBUG"] = "Налагодження"
 
 -- Runtime diagnostics and slash commands
-L["CMD_USAGE"] = 'Використання: /mcd config | autozoom | automount | status | perf [reset] | deps | fastzoom | slowzoom | reset | debug on | debug off'
+L["CMD_USAGE"] = 'Використання: /mcd config | autozoom | automount | peek | status | perf [reset] | deps | fastzoom | slowzoom | reset | debug on | debug off'
 L["STATUS_STATE_AFK"] = 'AFK'
 L["STATUS_STATE_DRAGONRACE_FIRST_PERSON"] = 'Перша особа у гонці'
 L["STATUS_STATE_NORMAL"] = 'Звичайний'
@@ -591,6 +591,24 @@ L["BINDING_TOGGLE_SHOULDER"] = "Перемкнути камеру через п�
 L["BINDING_SWAP_SHOULDER"] = "Змінити сторону плеча"
 L["BINDING_CENTER_SHOULDER"] = "Центрувати камеру через плече"
 L["BINDING_OPEN_CAMERA_SETTINGS"] = "Відкрити налаштування камери"
+L["BINDING_PEEK"] = "Огляд на максимальній дистанції (утримувати)"
+L["BINDING_TOGGLE_COMBAT_ZOOM"] = "Перемкнути бойовий зум"
+L["BINDING_TOGGLE_MOUNT_ZOOM"] = "Перемкнути зум на маунті"
+L["STATUS_STATE_INDOOR"] = "У приміщенні"
+L["STATUS_RETURN_KIND_INDOOR"] = "Повернення після приміщення"
+L["MOUNT_ZOOM_ON_TAXI"] = "Дистанція маунта під час польоту на таксі"
+L["MOUNT_ZOOM_ON_TAXI_DESC"] = "Камера віддаляється до дистанції маунта, поки ви летите маршрутом польотів, і повертається після приземлення."
+L["MOUNT_ZOOM_IN_VEHICLE"] = "Дистанція маунта в транспорті"
+L["MOUNT_ZOOM_IN_VEHICLE_DESC"] = "Камера віддаляється до дистанції маунта, поки ви керуєте транспортом або їдете в ньому. Деякий транспорт має власну камеру гри, і тоді діє вона."
+L["INDOOR_HEADER"] = "Приміщення"
+L["INDOOR_ZOOM"] = "Окрема дистанція в приміщенні"
+L["INDOOR_ZOOM_DESC"] = "Поза боєм камера наближається в печерах і будівлях, щоб не впиратися в стіни. Потрібен увімкнений бойовий зум або зум на маунті."
+L["INDOOR_ZOOM_FACTOR"] = "Дистанція в приміщенні"
+L["INDOOR_ZOOM_FACTOR_DESC"] = "Дистанція камери в приміщенні поза боєм."
+L["INDOOR_ZOOM_IN_INSTANCES"] = "Також у підземеллях і рейдах"
+L["INDOOR_ZOOM_IN_INSTANCES_DESC"] = "Вимкнено: дистанція в приміщенні діє лише у відкритому світі. Увімкнено: також у закритих частинах підземель між пулами."
+L["INDOOR_RETURN_DELAY"] = "Затримка повернення після приміщення"
+L["INDOOR_RETURN_DELAY_DESC"] = "Затримка перед поверненням до звичайної дистанції, коли ви виходите назовні. Не дає камері смикатися, коли ви йдете вздовж дверного прорізу."
 
 -- Native settings window
 L["UI_OVERVIEW"] = "Огляд"

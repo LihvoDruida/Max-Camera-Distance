@@ -394,7 +394,7 @@ L["MINIMAP_TOOLTIP_OPEN_SETTINGS"] = 'Click to open settings'
 L["SETTINGS_APPLIED_FULL"] = "|cff00ff00Applied|r — distance: %.1f |cff888888(transition %.2fs)|r"
 
 -- Runtime diagnostics and slash commands
-L["CMD_USAGE"] = 'Usage: /mcd config | autozoom | automount | status | perf [reset] | deps | fastzoom | slowzoom | reset | debug on | debug off'
+L["CMD_USAGE"] = 'Usage: /mcd config | autozoom | automount | peek | status | perf [reset] | deps | fastzoom | slowzoom | reset | debug on | debug off'
 L["STATUS_STATE_AFK"] = 'AFK'
 L["STATUS_STATE_DRAGONRACE_FIRST_PERSON"] = 'Dragon Race First Person'
 L["STATUS_STATE_NORMAL"] = 'Normal'
@@ -573,6 +573,24 @@ L["BINDING_TOGGLE_SHOULDER"] = "Toggle shoulder camera (current context)"
 L["BINDING_SWAP_SHOULDER"] = "Swap shoulder side"
 L["BINDING_CENTER_SHOULDER"] = "Center shoulder camera"
 L["BINDING_OPEN_CAMERA_SETTINGS"] = "Open camera settings"
+L["BINDING_PEEK"] = "Look out to max distance (hold)"
+L["BINDING_TOGGLE_COMBAT_ZOOM"] = "Toggle combat zoom"
+L["BINDING_TOGGLE_MOUNT_ZOOM"] = "Toggle mount zoom"
+L["STATUS_STATE_INDOOR"] = "Indoors"
+L["STATUS_RETURN_KIND_INDOOR"] = "Indoor Return"
+L["MOUNT_ZOOM_ON_TAXI"] = "Use Mount Distance on Flight Paths"
+L["MOUNT_ZOOM_ON_TAXI_DESC"] = "Zoom to the mount distance while you ride a flight path, and return after landing."
+L["MOUNT_ZOOM_IN_VEHICLE"] = "Use Mount Distance in Vehicles"
+L["MOUNT_ZOOM_IN_VEHICLE_DESC"] = "Zoom to the mount distance while you control or ride a vehicle. Some vehicles set their own camera; the game's camera wins there."
+L["INDOOR_HEADER"] = "Indoors"
+L["INDOOR_ZOOM"] = "Use a Separate Indoor Distance"
+L["INDOOR_ZOOM_DESC"] = "Outside combat, move the camera closer in caves and buildings so it stops bumping into walls. Needs Combat Zoom or Mount Zoom to be on."
+L["INDOOR_ZOOM_FACTOR"] = "Indoor Distance"
+L["INDOOR_ZOOM_FACTOR_DESC"] = "Camera distance used indoors outside combat."
+L["INDOOR_ZOOM_IN_INSTANCES"] = "Also Inside Dungeons and Raids"
+L["INDOOR_ZOOM_IN_INSTANCES_DESC"] = "Off: only the open world uses the indoor distance. On: indoor parts of instances use it too, between pulls."
+L["INDOOR_RETURN_DELAY"] = "Indoor Return Delay"
+L["INDOOR_RETURN_DELAY_DESC"] = "Delay before returning to Normal after you step outside. Prevents the camera from pumping when you walk along a doorway."
 
 -- Native settings window
 L["UI_OVERVIEW"] = "Overview"

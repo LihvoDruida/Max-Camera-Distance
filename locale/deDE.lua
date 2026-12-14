@@ -353,7 +353,7 @@ L["MINIMAP_TOOLTIP_OPEN_SETTINGS"] = 'Klicken, um die Einstellungen zu öffnen'
 L["SETTINGS_APPLIED_FULL"] = "|cff00ff00Angewendet|r — Distanz: %.1f |cff888888(Übergang %.2fs)|r"
 
 -- Runtime diagnostics and slash commands
-L["CMD_USAGE"] = 'Verwendung: /mcd config | autozoom | automount | status | perf [reset] | deps | fastzoom | slowzoom | reset | debug on | debug off'
+L["CMD_USAGE"] = 'Verwendung: /mcd config | autozoom | automount | peek | status | perf [reset] | deps | fastzoom | slowzoom | reset | debug on | debug off'
 L["STATUS_STATE_AFK"] = 'AFK'
 L["STATUS_STATE_DRAGONRACE_FIRST_PERSON"] = 'Drachenrennen-Egoansicht'
 L["STATUS_STATE_NORMAL"] = 'Normal'
@@ -483,6 +483,24 @@ L["BINDING_TOGGLE_SHOULDER"] = "Schulterkamera im aktuellen Zustand umschalten"
 L["BINDING_SWAP_SHOULDER"] = "Schulterseite wechseln"
 L["BINDING_CENTER_SHOULDER"] = "Schulterkamera zentrieren"
 L["BINDING_OPEN_CAMERA_SETTINGS"] = "Kameraeinstellungen öffnen"
+L["BINDING_PEEK"] = "Auf maximale Entfernung schauen (halten)"
+L["BINDING_TOGGLE_COMBAT_ZOOM"] = "Kampfzoom umschalten"
+L["BINDING_TOGGLE_MOUNT_ZOOM"] = "Reittierzoom umschalten"
+L["STATUS_STATE_INDOOR"] = "Drinnen"
+L["STATUS_RETURN_KIND_INDOOR"] = "Rückkehr von drinnen"
+L["MOUNT_ZOOM_ON_TAXI"] = "Reittier-Entfernung auf Flugrouten"
+L["MOUNT_ZOOM_ON_TAXI_DESC"] = "Zoomt während eines Flugs auf die Reittier-Entfernung und kehrt nach der Landung zurück."
+L["MOUNT_ZOOM_IN_VEHICLE"] = "Reittier-Entfernung in Fahrzeugen"
+L["MOUNT_ZOOM_IN_VEHICLE_DESC"] = "Zoomt auf die Reittier-Entfernung, solange du ein Fahrzeug steuerst oder darin mitfährst. Manche Fahrzeuge setzen eine eigene Kamera; dort hat das Spiel Vorrang."
+L["INDOOR_HEADER"] = "Drinnen"
+L["INDOOR_ZOOM"] = "Eigene Entfernung in Innenräumen"
+L["INDOOR_ZOOM_DESC"] = "Außerhalb des Kampfes rückt die Kamera in Höhlen und Gebäuden näher, damit sie nicht gegen Wände stößt. Kampfzoom oder Reittierzoom muss aktiv sein."
+L["INDOOR_ZOOM_FACTOR"] = "Entfernung drinnen"
+L["INDOOR_ZOOM_FACTOR_DESC"] = "Kameraentfernung in Innenräumen außerhalb des Kampfes."
+L["INDOOR_ZOOM_IN_INSTANCES"] = "Auch in Dungeons und Schlachtzügen"
+L["INDOOR_ZOOM_IN_INSTANCES_DESC"] = "Aus: nur die offene Welt nutzt die Innenraum-Entfernung. An: auch Innenbereiche von Instanzen, zwischen den Pulls."
+L["INDOOR_RETURN_DELAY"] = "Rückkehrverzögerung (drinnen)"
+L["INDOOR_RETURN_DELAY_DESC"] = "Verzögerung, bevor nach dem Hinausgehen zur normalen Entfernung zurückgekehrt wird. Verhindert, dass die Kamera an Türschwellen pumpt."
 
 L["UI_ACTIVITY_PRESET"] = "Distanzvorlage"
 L["UI_RETURN_DELAY"] = "Rückkehrverzögerung (Sekunden)"
