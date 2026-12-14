@@ -17,6 +17,13 @@
     boss.
   - Adaptive zoom restore also returns to the zoom you had before a chain of
     temporary states (mount -> combat, mount -> NPC window).
+- Flight paths no longer break Smart Zoom:
+  - A flight master's window whose close event never came kept the NPC
+    distance forever, and since it outranks mounts, every mount, dismount and
+    calm distance stopped working until a reload. Taking off now drops it, and
+    where the client can tell, a window it reports closed is dropped too.
+  - After landing the camera no longer stays at the mount distance: the
+    flight state is re-checked while the client catches up.
 - Diagnostics rebuilt from scratch: `diagnostics/` simulates the client camera
   and checks auto-zoom rules and setting conflicts on every supported client.
 

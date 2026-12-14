@@ -237,6 +237,14 @@ function Sim.New(opts)
     _G.UnitIsDead = function() return W.dead end
     _G.UnitIsGhost = function() return false end
     _G.UnitOnTaxi = function() return W.taxi end
+    -- World.interacting = nil: the client cannot tell (old clients); a table
+    -- lists the interaction types the client reports as open.
+    _G.C_PlayerInteractionManager = {
+        IsInteractingWithNpcOfType = function(t)
+            if W.interacting == nil then return nil end
+            return W.interacting[t] == true
+        end,
+    }
     _G.UnitInVehicle = function() return W.vehicle end
     _G.UnitThreatSituation = function() return W.threat end
     _G.UnitIsPVP = function() return W.pvpFlag end

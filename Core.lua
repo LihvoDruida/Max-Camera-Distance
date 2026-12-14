@@ -680,8 +680,22 @@ eventHandlers.LOADING_SCREEN_DISABLED = function()
         SafeCall(ns.Functions.ScheduleStabilizedUpdate, "ScheduleStabilizedUpdate", ns.Functions, { 0, 0.10, 0.35, 0.75 }, true, "world_refresh")
     end
 end
-eventHandlers.PLAYER_CONTROL_GAINED = WorldRefresh
-eventHandlers.PLAYER_CONTROL_LOST = WorldRefresh
+-- Taking off and landing on a flight path. UnitOnTaxi lags behind both events
+-- by a moment, so a single pass at the event could keep the mount distance
+-- after landing until something else happened. Re-check while it settles.
+-- No NPC window survives a taxi ride: drop one whose HIDE never came.
+local function OnPlayerControlChanged(event)
+    if ns.Functions and ns.Functions.ClearInteractions then
+        SafeCall(ns.Functions.ClearInteractions, "ClearInteractions", ns.Functions)
+    end
+    WorldRefresh(event)
+    if ns.Functions and ns.Functions.ScheduleStabilizedUpdate then
+        SafeCall(ns.Functions.ScheduleStabilizedUpdate, "ScheduleStabilizedUpdate", ns.Functions, { 0.25, 0.75, 1.5, 3.0 }, true, "world_refresh")
+    end
+    RefreshAfkRelevantState()
+end
+eventHandlers.PLAYER_CONTROL_GAINED = OnPlayerControlChanged
+eventHandlers.PLAYER_CONTROL_LOST = OnPlayerControlChanged
 -- The threat trigger used to be re-read only when some other event queued a
 -- camera pass. Threat does not touch the group cache.
 eventHandlers.UNIT_THREAT_SITUATION_UPDATE = function(event, unit)

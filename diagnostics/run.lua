@@ -55,6 +55,12 @@ local function Change(sim, field, value, event, ...)
     if event then sim.Fire(event, ...) end
 end
 
+-- A fresh client with the player's own zoom at 13.
+local function Start(flavor, profile) local sim = NewSim(flavor, profile); WheelTo(sim, 13); return sim end
+local function expect(sim, label, yards)
+    check(label, near(sim:Zoom(), yards), "zoom=" .. fmt(sim:Zoom()) .. " state=" .. tostring(sim:State()))
+end
+
 local scenarios = {}
 local function scenario(name, fn) scenarios[#scenarios + 1] = { name = name, fn = fn } end
 
@@ -287,10 +293,7 @@ end)
 
 -- 9. Overlapping options: the priority ladder must give one clear answer.
 scenario("overlapping options", function(flavor)
-    local function S(p) local sim = NewSim(flavor, p); WheelTo(sim, 13); return sim end
-    local function expect(sim, label, yards)
-        check(label, near(sim:Zoom(), yards), "zoom=" .. fmt(sim:Zoom()) .. " state=" .. tostring(sim:State()))
-    end
+    local function S(p) return Start(flavor, p) end
 
     -- NPC window while mounted, then dismount with the window still open.
     local sim = S({ interactionZoom = true })
@@ -404,6 +407,66 @@ end)
 
 -- 10. Random world: Lua errors, and the state always matches the world once
 --     it settles.
+-- 10. Flight paths: the real event order is messy. The flight master's gossip
+--     HIDE can be missing, UnitOnTaxi lags behind PLAYER_CONTROL_GAINED.
+--     Afterwards mounts, dismounts and combat must all still work.
+scenario("flight path", function(flavor)
+    local function S(p) return Start(flavor, p) end
+    local function after(sim, label)
+        sim:Advance(4)
+        expect(sim, label .. ": landed -> normal 13", 13)
+        Change(sim, "mounted", true, "PLAYER_MOUNT_DISPLAY_CHANGED"); sim:Advance(2)
+        expect(sim, label .. ": mount after landing -> 30", 30)
+        Change(sim, "mounted", false, "PLAYER_MOUNT_DISPLAY_CHANGED"); sim:Advance(2)
+        expect(sim, label .. ": dismount after landing -> 13", 13)
+        Change(sim, "combat", true, "PLAYER_REGEN_DISABLED"); sim:Advance(1)
+        expect(sim, label .. ": combat after landing -> 25", 25)
+        Change(sim, "combat", false, "PLAYER_REGEN_ENABLED"); sim:Advance(3)
+        expect(sim, label .. ": back to 13", 13)
+    end
+    local function takeOff(sim, hideGossip)
+        sim.Fire("PLAYER_INTERACTION_MANAGER_FRAME_SHOW", 3); sim:Advance(1)
+        expect(sim, "flight master window -> NPC 8", 8)
+        if hideGossip then sim.Fire("PLAYER_INTERACTION_MANAGER_FRAME_HIDE", 3) end
+        Change(sim, "taxi", true, "PLAYER_CONTROL_LOST"); sim:Advance(2)
+        expect(sim, "on the flight path -> mount 30", 30)
+        sim:Advance(120)
+    end
+
+    local sim = S({ interactionZoom = true })
+    takeOff(sim, true)
+    Change(sim, "taxi", false, "PLAYER_CONTROL_GAINED")
+    after(sim, "clean flight")
+
+    sim = S({ interactionZoom = true })
+    takeOff(sim, false)
+    Change(sim, "taxi", false, "PLAYER_CONTROL_GAINED")
+    after(sim, "gossip HIDE never came")
+
+    sim = S({ interactionZoom = true })
+    takeOff(sim, true)
+    sim.Fire("PLAYER_CONTROL_GAINED"); sim:Advance(0.05)
+    sim.world.taxi = false
+    after(sim, "taxi flag lags behind landing")
+
+    -- A missed HIDE without a flight: the client reports the window closed.
+    sim = S({ interactionZoom = true })
+    sim.world.interacting = { [5] = true }
+    sim.Fire("PLAYER_INTERACTION_MANAGER_FRAME_SHOW", 5); sim:Advance(1)
+    expect(sim, "merchant -> NPC 8", 8)
+    sim.world.interacting = {}
+    Change(sim, "mounted", true, "PLAYER_MOUNT_DISPLAY_CHANGED"); sim:Advance(2)
+    expect(sim, "merchant closed without HIDE, mount -> 30", 30)
+    Change(sim, "mounted", false, "PLAYER_MOUNT_DISPLAY_CHANGED"); sim:Advance(2)
+    expect(sim, "merchant closed without HIDE, dismount -> normal 13", 13)
+    -- ...but an open window the client confirms keeps the NPC distance.
+    sim = S({ interactionZoom = true })
+    sim.world.interacting = { [5] = true }
+    sim.Fire("PLAYER_INTERACTION_MANAGER_FRAME_SHOW", 5); sim:Advance(5)
+    sim.Fire("UNIT_AURA", "player"); sim:Advance(2)
+    expect(sim, "merchant still open -> NPC 8", 8)
+end)
+
 scenario("random world", function(flavor)
     math.randomseed(1234)
     local fields = { "combat", "mounted", "party", "partyCombat", "indoors", "resting", "taxi", "afk" }

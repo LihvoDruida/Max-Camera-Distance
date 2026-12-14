@@ -2302,7 +2302,7 @@ local function ResolveZoomTarget(db, includeDiagnostics)
     elseif db and db.autoCombatZoom and combatActive then
         state = ZOOM_STATE_COMBAT
     elseif db and db.interactionZoom and (db.autoCombatZoom or db.autoMountZoom)
-        and Functions:IsInteractionActive() then
+        and not signals.onTaxi and Functions:IsInteractionActive() then
         -- Talking to an NPC beats mount/indoor/normal, never combat.
         state = Functions.ZOOM_STATE_INTERACTION
     elseif db and db.autoMountZoom and (signals.mountZoomActive or signals.taxiZoomActive) then
@@ -4000,8 +4000,28 @@ function Functions:IsZoomInteractionType(interactionType)
     return false
 end
 
+-- The HIDE event is not guaranteed: a flight master's gossip window closed by
+-- the taxi ride, a window closed by walking off, a disconnect. A missed HIDE
+-- used to keep the NPC state forever, and since it outranks mount, indoor and
+-- normal, mounts and every calm distance stopped working until a reload.
+-- Where the client can tell (C_PlayerInteractionManager), an entry it reports
+-- as no longer open is dropped once the window had a moment to register.
+Functions.INTERACTION_GRACE = 1.0
 function Functions:IsInteractionActive()
-    return next(self._interactionOpen) ~= nil
+    local open = self._interactionOpen
+    if next(open) == nil then return false end
+    local manager = _G.C_PlayerInteractionManager
+    local isOpen = type(manager) == "table" and manager.IsInteractingWithNpcOfType or nil
+    if type(isOpen) == "function" then
+        local now = (GetTime and GetTime()) or 0
+        for value, openedAt in pairs(open) do
+            if type(openedAt) ~= "number" or now - openedAt >= self.INTERACTION_GRACE then
+                local ok, result = pcall(isOpen, value)
+                if ok and result == false then open[value] = nil end
+            end
+        end
+    end
+    return next(open) ~= nil
 end
 
 -- Returns true when the open set changed (so the caller re-evaluates).
@@ -4010,7 +4030,7 @@ function Functions:OnInteractionFrame(shown, interactionType)
         if not self:IsZoomInteractionType(interactionType) then return false end
         local value = Compat.Plain and Compat.Plain(interactionType) or interactionType
         if self._interactionOpen[value] then return false end
-        self._interactionOpen[value] = true
+        self._interactionOpen[value] = (GetTime and GetTime()) or 0
     else
         local value = Compat.Plain and Compat.Plain(interactionType) or interactionType
         if value == nil or not self._interactionOpen[value] then return false end
