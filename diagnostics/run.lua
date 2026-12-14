@@ -273,6 +273,91 @@ Scenario("instances and zones", function(sim, label)
     SettledInvariants(sim, label)
 end)
 
+-- NPC windows: the client closes them on its own and the HIDE event can be
+-- lost, carry another type, or a nil/secret payload. The camera must come back
+-- and later states (mount, combat return) must keep working.
+local INTERACTION_CASES = {
+    { "normal open/close", function(s) s:OpenInteraction(5); s:Advance(3); s:CloseInteraction(5) end },
+    { "HIDE lost", function(s) s:OpenInteraction(5); s:Advance(3); s:CloseInteraction(5, { event = false }) end },
+    { "HIDE with another bank type", function(s) s:OpenInteraction(8); s:Advance(3); s:CloseInteraction(8, { reportType = 68 }) end },
+    { "HIDE with nil type", function(s) s:OpenInteraction(5); s:Advance(3); s:CloseInteraction(5, { nilType = true }) end },
+    { "HIDE with secret type", function(s) s:OpenInteraction(5); s:Advance(3); s:CloseInteraction(5, { secret = true }) end },
+    { "gossip -> merchant", function(s)
+        s:OpenInteraction(3); s:Advance(2); s:CloseInteraction(3); s:OpenInteraction(5); s:Advance(2); s:CloseInteraction(5) end },
+    { "gossip -> quest without gossip HIDE", function(s)
+        s:OpenInteraction(3); s:Advance(2); s:CloseInteraction(3, { event = false }); s:OpenInteraction(4); s:Advance(2)
+        s:CloseInteraction(4) end },
+    { "closed by combat", function(s)
+        s:OpenInteraction(5); s:Advance(2); s:EnterCombat(); s:CloseInteraction(5, { event = false }); s:Advance(2); s:LeaveCombat() end },
+    { "closed by mounting", function(s)
+        s:OpenInteraction(3); s:Advance(2); s:Mount(1); s:CloseInteraction(3, { event = false }); s:Advance(3); s:Dismount() end },
+    { "flight master -> taxi", function(s)
+        s:OpenInteraction(3); s:Advance(1); s:CloseInteraction(3); s:OpenInteraction(6); s:Advance(1); s:CloseInteraction(6) end },
+    { "mailbox and bank together", function(s)
+        s:OpenInteraction(17); s:OpenInteraction(8); s:Advance(2); s:CloseInteraction(17); s:Advance(1); s:CloseInteraction(8) end },
+    { "mailbox HIDE lost", function(s) s:OpenInteraction(17); s:Advance(2); s:CloseInteraction(17, { event = false }) end },
+    { "same window reopened", function(s)
+        s:OpenInteraction(5); s:Advance(1); s:CloseInteraction(5, { event = false }); s:OpenInteraction(5); s:Advance(1)
+        s:CloseInteraction(5) end },
+    { "peek while talking", function(s)
+        s:OpenInteraction(5); s:Advance(2); s:Binding("MAXCAMDIST_PEEK", "down"); s:Advance(1)
+        s:CloseInteraction(5, { event = false }); s:Binding("MAXCAMDIST_PEEK", "up") end },
+    { "death while talking", function(s)
+        s:OpenInteraction(5); s:Advance(2); s.world.dead = true; s:CloseInteraction(5, { event = false })
+        s:Fire("PLAYER_DEAD"); s:Advance(2); s.world.dead = false; s:Fire("PLAYER_ALIVE") end },
+    { "loading screen while talking", function(s)
+        s:OpenInteraction(5); s:Advance(2); s:CloseInteraction(5, { event = false }); s:EnterInstance("party", 1)
+        s:Advance(2); s:LeaveInstance() end },
+}
+
+local function RunInteractions()
+    Suite("interactions", "Вікна NPC: відкриття, автоматичне закриття, втрачені/чужі/secret події HIDE")
+    local variants = {
+        { name = "api", extra = {} },
+        { name = "no-api", extra = { noInteractionManager = true } },
+        { name = "secret-api", extra = { secretInteraction = true }, modernOnly = true },
+    }
+    for _, fl in ipairs(Emu.FLAVOR_ORDER) do
+        for _, mode in ipairs(DELIVERY) do
+            for _, v in ipairs(variants) do
+                if not v.modernOnly or Emu.FLAVORS[fl].modern then
+                    for _, c in ipairs(INTERACTION_CASES) do
+                        local label = ("[%s] %s/%s/%s"):format(c[1], fl, mode, v.name)
+                        local ok, err = pcall(function()
+                            local o = { cvarDelivery = mode, restricted = Emu.FLAVORS[fl].modern }
+                            for k, x in pairs(v.extra) do o[k] = x end
+                            local sim = NewSim(fl, o)
+                            sim:SetOption("autoCombatZoom", true)
+                            sim:SetOption("autoMountZoom", true)
+                            sim:SetOption("mountZoomFactor", 33)
+                            sim:SetOption("interactionZoom", true)
+                            sim:SetOption("interactionZoomFactor", 8)
+                            sim:Advance(6)
+                            local base = sim:Zoom()
+                            sim:OpenInteraction(5); sim:Advance(3)
+                            Check(near(sim:Zoom(), 8, 0.3), label .. ": camera moves in while talking", ("zoom=%.2f"):format(sim:Zoom()))
+                            sim:CloseInteraction(5); sim:Advance(5)
+                            c[2](sim)
+                            sim:Advance(8)
+                            local F = sim.ns.Functions
+                            Check(not F:IsInteractionActive(), label .. ": addon knows every window closed")
+                            Check(near(sim:Zoom(), base, 0.6), label .. ": camera back to the previous distance",
+                                ("zoom=%.2f base=%.2f"):format(sim:Zoom(), base))
+                            -- later states must still work
+                            sim:Mount(1); sim:Advance(5)
+                            Check(near(sim:Zoom(), 33, 0.6), label .. ": mount zoom works afterwards", ("zoom=%.2f"):format(sim:Zoom()))
+                            sim:Dismount(); sim:Advance(8)
+                            Check(near(sim:Zoom(), base, 0.6), label .. ": dismount returns afterwards", ("zoom=%.2f"):format(sim:Zoom()))
+                            SettledInvariants(sim, label)
+                        end)
+                        Check(ok, label .. ": case ran to completion", err)
+                    end
+                end
+            end
+        end
+    end
+end
+
 Scenario("AFK mode hides and restores the UI, combat exits it before lockdown", function(sim, label)
     sim:SetOption("enableAFK", true)
     sim:SetAFK(true); sim:Advance(6)
@@ -576,6 +661,16 @@ local ACTIONS = {
         if w and w:IsShown() then w:Hide() else sim:Slash("config") end
     end,
     function(sim) sim:Fire("CVAR_UPDATE", "cameraView", "2") end,
+    function(sim) sim:SetOption("interactionZoom", math.random() < 0.7) end,
+    function(sim) sim:OpenInteraction(({ 3, 4, 5, 6, 8, 17, 21, 68 })[math.random(1, 8)]) end,
+    function(sim)
+        local open = {}
+        for t in pairs(sim.world.interactions) do open[#open + 1] = t end
+        if #open == 0 then return end
+        local t = open[math.random(1, #open)]
+        local r = math.random(1, 4)
+        sim:CloseInteraction(t, ({ {}, { event = false }, { nilType = true }, { secret = true } })[r])
+    end,
     function(sim) sim:Advance(math.random() * 4) end,
 }
 
@@ -612,6 +707,15 @@ local function RunFuzz()
                             return
                         end
                     end
+                    -- the addon's view of NPC windows must match the client's
+                    sim:Advance(1)
+                    local clientOpen = false
+                    for t in pairs(sim.world.interactions) do
+                        if sim.ns.Functions:IsZoomInteractionType(t) then clientOpen = true end
+                    end
+                    Check(sim.ns.Functions:IsInteractionActive() == clientOpen, label .. ": NPC window state matches the client",
+                        "addon=" .. tostring(sim.ns.Functions:IsInteractionActive()) .. " client=" .. tostring(clientOpen))
+                    for t in pairs(sim.world.interactions) do sim:CloseInteraction(t, { event = math.random() < 0.5 }) end
                     -- settle: out of combat, not AFK, no keys held, window closed
                     sim:Binding("MAXCAMDIST_PEEK", "up")
                     if sim.world.inCombat then sim:LeaveCombat() end
@@ -636,7 +740,8 @@ end
 -- =====================================================================
 local started = os.clock()
 local plan = {
-    { "static", RunStatic }, { "load", RunLoad }, { "scenarios", RunScenarios }, { "fuzz", RunFuzz },
+    { "static", RunStatic }, { "load", RunLoad }, { "scenarios", RunScenarios },
+    { "interactions", RunInteractions }, { "fuzz", RunFuzz },
 }
 for _, step in ipairs(plan) do
     if not opts.only or opts.only == step[1] then
