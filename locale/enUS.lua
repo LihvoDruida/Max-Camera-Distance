@@ -394,7 +394,7 @@ L["MINIMAP_TOOLTIP_OPEN_SETTINGS"] = 'Click to open settings'
 L["SETTINGS_APPLIED_FULL"] = "|cff00ff00Applied|r — distance: %.1f |cff888888(transition %.2fs)|r"
 
 -- Runtime diagnostics and slash commands
-L["CMD_USAGE"] = 'Usage: /mcd config | autozoom | automount | peek | status | perf [reset] | deps | fastzoom | slowzoom | reset | debug on | debug off'
+L["CMD_USAGE"] = 'Usage: /mcd config | autozoom | automount | peek | comfort | status | perf [reset] | deps | fastzoom | slowzoom | reset | debug on | debug off'
 L["STATUS_STATE_AFK"] = 'AFK'
 L["STATUS_STATE_DRAGONRACE_FIRST_PERSON"] = 'Dragon Race First Person'
 L["STATUS_STATE_NORMAL"] = 'Normal'
@@ -576,6 +576,13 @@ L["BINDING_OPEN_CAMERA_SETTINGS"] = "Open camera settings"
 L["BINDING_PEEK"] = "Look out to max distance (hold)"
 L["BINDING_TOGGLE_COMBAT_ZOOM"] = "Toggle combat zoom"
 L["BINDING_TOGGLE_MOUNT_ZOOM"] = "Toggle mount zoom"
+L["COMFORT_APPLY"] = "Comfort Mode (Motion Sickness)"
+L["COMFORT_APPLY_DESC"] = "One click: reduce unexpected camera movement, turn off the shoulder camera and dynamic pitch, set camera and screen shake to none, and turn off full-screen Skyriding effects. Shake and Skyriding effects stay the game's own settings; Restore puts your previous values back."
+L["COMFORT_RESTORE"] = "Restore Settings from Before Comfort Mode"
+L["COMFORT_RESTORE_DESC"] = "Puts back the shake, Skyriding effect and camera settings that were in place before Comfort Mode was applied."
+L["MSG_COMFORT_APPLIED"] = "Comfort Mode applied: %d settings changed, %d skipped (missing on this client or locked in combat)."
+L["MSG_COMFORT_RESTORED"] = "Settings from before Comfort Mode restored."
+L["MSG_COMFORT_NOTHING"] = "Comfort Mode is not applied; nothing to restore."
 L["STATUS_STATE_INDOOR"] = "Indoors"
 L["STATUS_RETURN_KIND_INDOOR"] = "Indoor Return"
 L["MOUNT_ZOOM_ON_TAXI"] = "Use Mount Distance on Flight Paths"

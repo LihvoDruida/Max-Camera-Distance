@@ -353,7 +353,7 @@ L["MINIMAP_TOOLTIP_OPEN_SETTINGS"] = 'Cliquez pour ouvrir les paramètres'
 L["SETTINGS_APPLIED_FULL"] = "|cff00ff00Appliqué|r — distance : %.1f |cff888888(transition %.2fs)|r"
 
 -- Runtime diagnostics and slash commands
-L["CMD_USAGE"] = 'Utilisation : /mcd config | autozoom | automount | peek | status | perf [reset] | deps | fastzoom | slowzoom | reset | debug on | debug off'
+L["CMD_USAGE"] = 'Utilisation : /mcd config | autozoom | automount | peek | comfort | status | perf [reset] | deps | fastzoom | slowzoom | reset | debug on | debug off'
 L["STATUS_STATE_AFK"] = 'ABS'
 L["STATUS_STATE_DRAGONRACE_FIRST_PERSON"] = 'Course draconique première personne'
 L["STATUS_STATE_NORMAL"] = 'Normal'
@@ -486,6 +486,13 @@ L["BINDING_OPEN_CAMERA_SETTINGS"] = "Ouvrir les réglages de caméra"
 L["BINDING_PEEK"] = "Regarder à distance maximale (maintenir)"
 L["BINDING_TOGGLE_COMBAT_ZOOM"] = "Activer/désactiver le zoom de combat"
 L["BINDING_TOGGLE_MOUNT_ZOOM"] = "Activer/désactiver le zoom en monture"
+L["COMFORT_APPLY"] = "Mode confort (cinétose)"
+L["COMFORT_APPLY_DESC"] = "Un clic : réduit les mouvements inattendus de la caméra, désactive la caméra d'épaule et l'inclinaison dynamique, supprime les secousses de la caméra et de l'écran et désactive les effets plein écran du vol dynamique. Les secousses et effets de vol restent des réglages du jeu ; Restaurer remet les valeurs précédentes."
+L["COMFORT_RESTORE"] = "Restaurer les réglages d'avant le mode confort"
+L["COMFORT_RESTORE_DESC"] = "Remet les secousses, les effets du vol dynamique et les réglages de caméra en place avant l'application du mode confort."
+L["MSG_COMFORT_APPLIED"] = "Mode confort appliqué : %d réglages modifiés, %d ignorés (absents sur ce client ou verrouillés en combat)."
+L["MSG_COMFORT_RESTORED"] = "Réglages d'avant le mode confort restaurés."
+L["MSG_COMFORT_NOTHING"] = "Le mode confort n'est pas appliqué ; rien à restaurer."
 L["STATUS_STATE_INDOOR"] = "Intérieur"
 L["STATUS_RETURN_KIND_INDOOR"] = "Retour après l'intérieur"
 L["MOUNT_ZOOM_ON_TAXI"] = "Distance de monture en trajet aérien"
