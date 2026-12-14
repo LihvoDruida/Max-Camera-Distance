@@ -960,7 +960,7 @@ function Database:GetProfileOptions(L)
         end
         return result
     end
-    return {
+    local group = {
         type = "group", name = L["PROFILES"], order = 8,
         args = {
             current = { type = "description", order = 1,
@@ -987,6 +987,10 @@ function Database:GetProfileOptions(L)
                 func = function() Database:ResetCurrentProfile() end },
         },
     }
+    if Database:GetNumSpecSlots() > 0 then
+        for key, option in pairs(Database:GetSpecProfileOptions(L)) do group.args[key] = option end
+    end
+    return group
 end
 
 -- Called once at PLAYER_LOGIN, when every addon has finished loading. If AceDB
@@ -1052,6 +1056,147 @@ function Database:OnProfileUpdate(reason)
     if ns.Functions and ns.Functions.AdjustCamera then
         ns.Functions:AdjustCamera(true)
     end
+end
+
+-- ============================================================================
+-- PROFILE PER SPECIALIZATION
+-- ============================================================================
+-- Per character: { enabled = bool, [slot] = profileName }, kept in
+-- MaxCameraDistanceDB.global so it never travels with a copied profile.
+-- A slot is the specialization (Retail, MoP Classic) or the talent group,
+-- i.e. dual spec (Era, TBC, Titan, Forever).
+local function SpecAPI(name)
+    local info = _G.C_SpecializationInfo
+    if type(info) == "table" and type(info[name]) == "function" then return info[name] end
+    if type(_G[name]) == "function" then return _G[name] end
+end
+
+local function PlainNumber(func, ...)
+    if not func then return nil end
+    local ok, value = pcall(func, ...)
+    if not ok or (Compat.IsSecret and Compat.IsSecret(value)) then return nil end
+    value = tonumber(value)
+    if value and value >= 1 and value == math.floor(value) then return value end
+end
+
+function Database:UsesSpecializations()
+    return (IS_RETAIL or Compat.IS_MOP_CLASSIC) and SpecAPI("GetSpecialization") ~= nil
+end
+
+function Database:GetSpecSlot()
+    if self:UsesSpecializations() then
+        return PlainNumber(SpecAPI("GetSpecialization"))
+    end
+    return PlainNumber(SpecAPI("GetActiveSpecGroup"))
+        or PlainNumber(_G.GetActiveTalentGroup)
+end
+
+function Database:GetNumSpecSlots()
+    if self:UsesSpecializations() then
+        local count = PlainNumber(SpecAPI("GetNumSpecializations"))
+        return math.min(count or 4, 4)
+    end
+    if not (SpecAPI("GetActiveSpecGroup") or _G.GetActiveTalentGroup) then return 0 end
+    return 2
+end
+
+function Database:GetSpecSlotName(slot, L)
+    if self:UsesSpecializations() then
+        local getInfo = SpecAPI("GetSpecializationInfo")
+        if getInfo then
+            local ok, _, name = pcall(getInfo, slot)
+            if ok and type(name) == "string" and name ~= ""
+                and not (Compat.IsSecret and Compat.IsSecret(name)) then
+                return name
+            end
+        end
+    end
+    return format((L and L["UI_SPEC_SLOT"]) or "Talent group %d", slot)
+end
+
+function Database:GetSpecProfileStore(create)
+    local raw = _G.MaxCameraDistanceDB
+    local characterKey = GetCurrentCharacterKey()
+    if type(raw) ~= "table" or not characterKey then return nil end
+    if type(raw.global) ~= "table" then
+        if not create then return nil end
+        raw.global = {}
+    end
+    local all = raw.global.specProfiles
+    if type(all) ~= "table" then
+        if not create then return nil end
+        all = {}
+        raw.global.specProfiles = all
+    end
+    local store = all[characterKey]
+    if type(store) ~= "table" and create then
+        store = {}
+        all[characterKey] = store
+    end
+    return type(store) == "table" and store or nil
+end
+
+local function ProfileExists(db, key)
+    if type(key) ~= "string" or key == "" or not db or type(db.GetProfiles) ~= "function" then return false end
+    for _, name in ipairs(db:GetProfiles()) do
+        if name == key then return true end
+    end
+    return false
+end
+
+-- Switches to the profile bound to the active slot. Returns the profile name
+-- when it switched; a missing or deleted profile is ignored, never created.
+function Database:ApplySpecProfile()
+    local store = self:GetSpecProfileStore(false)
+    if not (store and store.enabled and self.db) then return nil end
+    local slot = self:GetSpecSlot()
+    local key = slot and store[slot]
+    if not ProfileExists(self.db, key) then return nil end
+    if key == self.db:GetCurrentProfile() then return nil end
+    self.db:SetProfile(key)
+    return key
+end
+
+function Database:GetSpecProfileOptions(L)
+    local function store(create) return Database:GetSpecProfileStore(create) end
+    local args = {
+        specHeader = { type = "header", name = L["UI_SPEC_PROFILES"] or "Profile per Specialization", order = 10 },
+        specEnabled = {
+            type = "toggle", order = 11, width = "full",
+            name = L["UI_SPEC_PROFILES_ENABLE"] or "Switch Profile with Specialization",
+            desc = L["UI_SPEC_PROFILES_ENABLE_DESC"] or "When you change specialization (or talent group with dual spec), switch to the profile chosen for it. Saved per character; unset slots leave the profile alone.",
+            get = function() local s = store(false); return s and s.enabled and true or false end,
+            set = function(_, val)
+                local s = store(true)
+                if not s then return end
+                s.enabled = val and true or false
+                if s.enabled then Database:ApplySpecProfile() end
+            end,
+        },
+    }
+    for slot = 1, 4 do
+        args["specSlot" .. slot] = {
+            type = "select", order = 11 + slot,
+            name = function() return Database:GetSpecSlotName(slot, L) end,
+            hidden = function() return slot > Database:GetNumSpecSlots() end,
+            disabled = function() local s = store(false); return not (s and s.enabled) end,
+            values = function()
+                local result = { [""] = L["UI_SPEC_PROFILE_NONE"] or "Do not switch" }
+                if Database.db then
+                    for _, key in ipairs(Database.db:GetProfiles()) do result[key] = key end
+                end
+                return result
+            end,
+            get = function() local s = store(false); return (s and s[slot]) or "" end,
+            set = function(_, key)
+                local s = store(true)
+                if not s then return end
+                s[slot] = (key ~= "" and key) or nil
+                if slot == Database:GetSpecSlot() then Database:ApplySpecProfile() end
+            end,
+        }
+    end
+    return args
 end
 
 -- ============================================================================
