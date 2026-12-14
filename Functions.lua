@@ -86,21 +86,18 @@ local print    = print
 
 local math_abs = math.abs
 local math_floor = math.floor
-local tinsert  = table.insert
 local strlower = string.lower
 
+-- The main chunk is close to Lua 5.1's limit of 200 active locals (a file
+-- over it does not compile at all). Single-use APIs (MoveView*, GetCameraZoom,
+-- CloseAllWindows, UnitThreatSituation) are read from _G at the call site
+-- instead of taking a local slot; diagnostics/static.lua guards the headroom.
 local UnitAffectingCombat   = UnitAffectingCombat
-local UnitThreatSituation   = UnitThreatSituation
 local IsInInstance          = IsInInstance
 local IsMounted             = IsMounted
 local GetShapeshiftForm     = GetShapeshiftForm
 local GetShapeshiftFormInfo = GetShapeshiftFormInfo
 local UnitIsAFK             = UnitIsAFK
-local MoveViewRightStart    = MoveViewRightStart
-local MoveViewRightStop     = MoveViewRightStop
-local MoveViewLeftStart     = MoveViewLeftStart
-local MoveViewLeftStop      = MoveViewLeftStop
-local GetCameraZoom         = GetCameraZoom
 local UnitIsUnit            = UnitIsUnit
 local IsEncounterInProgress = IsEncounterInProgress
 local GetTime = GetTime
@@ -108,7 +105,6 @@ local UnitIsDead = UnitIsDead
 local UnitIsGhost = UnitIsGhost
 local UnitOnTaxi = UnitOnTaxi
 local IsFlying = IsFlying
-local CloseAllWindows = CloseAllWindows
 
 local IsInRaid             = Compat.IsInRaid or IsInRaid
 local IsInGroup            = Compat.IsInGroup or IsInGroup
@@ -956,9 +952,13 @@ local function UpdateCVar(key, value)
     end
 
     isInternalUpdate = true
-    SafeSetCVar(key, normalizedValue)
+    local written = SafeSetCVar(key, normalizedValue)
     Functions:PerfCount("cvarWrites")
     isInternalUpdate = false
+    if written ~= false then
+        -- The client may store a clamped/reformatted value: remember both.
+        Functions:NoteInternalCVarWrite(key, normalizedValue, SafeGetCVar(key))
+    end
 
     if guard and guard.EndInternalWrite then
         guard:EndInternalWrite()
@@ -2893,7 +2893,10 @@ if safeExitFrame.SetPropagateKeyboardInput then
     safeExitFrame:SetPropagateKeyboardInput(true)
 end
 safeExitFrame:SetScript("OnKeyDown", function(self, key)
-    if self.SetPropagateKeyboardInput then
+    -- SetPropagateKeyboardInput is restricted during combat lockdown on current
+    -- clients (ADDON_ACTION_BLOCKED). The frame keeps propagating there; AFK
+    -- mode is left before lockdown starts anyway.
+    if self.SetPropagateKeyboardInput and not (InCombatLockdown and InCombatLockdown()) then
         self:SetPropagateKeyboardInput(key ~= "ESCAPE")
     end
     if key == "ESCAPE" then
@@ -2926,7 +2929,7 @@ if type(safeExitFrame.EnableGamePadButton) == "function" then
     end)
 end
 if UISpecialFrames and safeExitFrame.GetName then
-    tinsert(UISpecialFrames, safeExitFrame:GetName())
+    table.insert(UISpecialFrames, safeExitFrame:GetName())
 end
 
 local raceFirstPersonApplied = false
@@ -4795,6 +4798,65 @@ function Functions:ApplyManagedCVars()
     RequestCVarGuardRefresh(false)
 end
 
+-- CVAR_UPDATE is not always delivered from inside SetCVar: depending on the
+-- client and the CVar it can arrive on a later frame, after the internal-write
+-- flag above has been cleared. Such a late echo of the addon's OWN write must
+-- not be mistaken for a change made by the player or another addon (for the
+-- distance cap that used to overwrite the saved Max Distance with a temporary
+-- Smart Zoom / AFK / peek cap). Every internal write is remembered for a short
+-- while and the first matching event consumes it.
+Functions.INTERNAL_ECHO_WINDOW = 3
+
+function Functions:NoteInternalCVarWrite(key, value, observed)
+    local pending = self._internalEchoes
+    if not pending then
+        pending = {}
+        self._internalEchoes = pending
+    end
+    local lowered = string.lower(tostring(key))
+    local list = pending[lowered]
+    if not list then
+        list = {}
+        pending[lowered] = list
+    end
+    local now = GetTime and GetTime() or 0
+    -- Drop expired records so a CVar the client never echoes cannot grow the list.
+    for i = #list, 1, -1 do
+        if now - list[i].at > Functions.INTERNAL_ECHO_WINDOW then table.remove(list, i) end
+    end
+    if #list >= 16 then table.remove(list, 1) end
+    list[#list + 1] = { value = value, observed = observed, at = now }
+end
+
+function Functions:ConsumeInternalCVarEcho(key, value)
+    local pending = self._internalEchoes
+    local list = pending and pending[string.lower(tostring(key))]
+    if not list or #list == 0 then return false end
+    local now = GetTime and GetTime() or 0
+    local num = tonumber(value)
+    for i = 1, #list do
+        local entry = list[i]
+        if now - entry.at <= Functions.INTERNAL_ECHO_WINDOW then
+            local same = false
+            for _, expected in ipairs({ entry.value, entry.observed }) do
+                local expectedNum = tonumber(expected)
+                if num and expectedNum then
+                    same = same or math_abs(num - expectedNum) < 0.005
+                elseif expected ~= nil then
+                    same = same or tostring(value) == tostring(expected)
+                end
+            end
+            if same then
+                -- Earlier records were superseded by this write; their events
+                -- were either already delivered or will never be.
+                for _ = 1, i do table.remove(list, 1) end
+                return true
+            end
+        end
+    end
+    return false
+end
+
 function Functions:OnCVarUpdate(_, cvarName, value)
     if isInternalUpdate then return end
 
@@ -4807,6 +4869,10 @@ function Functions:OnCVarUpdate(_, cvarName, value)
     end
 
     cvarName = CanonicalCVarName(cvarName)
+
+    if Functions:ConsumeInternalCVarEcho(cvarName, value) then
+        return
+    end
 
     local db = DB()
     if not db then return end

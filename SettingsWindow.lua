@@ -882,23 +882,56 @@ end
 -- Reloading the UI is a protected action on current clients: C_UI.Reload() and
 -- ReloadUI() called from addon code raise ADDON_ACTION_BLOCKED. A secure
 -- macro button lying over our button runs /reload from the player's own
--- click instead. Secure frames cannot be shown or re-attributed in combat, so
--- the overlay is only (re)bound outside combat; the plain button then explains.
-function UI:BindSecureMacro(f, macro)
-    local secure = f.secure
+-- click instead.
+--
+-- A protected child makes every ancestor implicitly protected. While the
+-- overlay sits inside a row, the row pool, this window and (when embedded) the
+-- game's own SettingsPanel could no longer be shown, hidden, moved or scrolled
+-- in combat, and every such call was an ADDON_ACTION_BLOCKED blamed on us.
+-- So the overlay is attached only outside combat and detached (re-parented to
+-- UIParent, which is protected anyway) just before combat lockdown starts:
+-- PLAYER_REGEN_DISABLED handlers still run with full rights.
+function UI:DetachSecureOverlay(f)
+    local secure = f and f.secure
+    if not secure or secure.mcdDetached then return end
     if InCombatLockdown and InCombatLockdown() then return end
-    if not macro then
-        if secure then secure:Hide() end
+    secure:Hide()
+    secure:ClearAllPoints()
+    secure:SetParent(UIParent)
+    secure.mcdDetached = true
+end
+
+function UI:DetachSecureOverlays()
+    for _, f in ipairs(self.secureRows or {}) do self:DetachSecureOverlay(f) end
+end
+
+function UI:BindSecureMacro(f, macro)
+    if InCombatLockdown and InCombatLockdown() then
+        -- Overlays are detached before lockdown, so a pooled row rebound in
+        -- combat never keeps another option's /reload click.
         return
     end
+    if not macro then
+        self:DetachSecureOverlay(f)
+        return
+    end
+    local secure = f.secure
     if not secure then
-        local ok, created = pcall(CreateFrame, "Button", nil, f.control, "SecureActionButtonTemplate")
+        local ok, created = pcall(CreateFrame, "Button", nil, UIParent, "SecureActionButtonTemplate")
         if not ok or not created then return end
         secure = created
-        secure:SetAllPoints(f.control)
+        secure.mcdDetached = true
         if secure.RegisterForClicks then secure:RegisterForClicks("AnyUp", "AnyDown") end
         secure:SetScript("OnEnter", function() UI:ShowDetails(f.row) end)
         f.secure = secure
+        self.secureRows = self.secureRows or {}
+        self.secureRows[#self.secureRows + 1] = f
+    end
+    if secure.mcdDetached then
+        secure:SetParent(f.control)
+        secure:ClearAllPoints()
+        secure:SetAllPoints(f.control)
+        secure.mcdDetached = false
     end
     secure:SetAttribute("type", "macro")
     secure:SetAttribute("macrotext", macro)
@@ -1045,6 +1078,7 @@ function UI:Create()
     w:RegisterEvent("DISPLAY_SIZE_CHANGED"); w:RegisterEvent("UI_SCALE_CHANGED")
     w:RegisterEvent("PLAYER_REGEN_DISABLED"); w:RegisterEvent("PLAYER_REGEN_ENABLED")
     w:SetScript("OnEvent", function(_, event)
+        if event == "PLAYER_REGEN_DISABLED" then self:DetachSecureOverlays() end
         if event == "DISPLAY_SIZE_CHANGED" or event == "UI_SCALE_CHANGED" then self:FitScreen() end
         self:RequestRefresh()
     end)
