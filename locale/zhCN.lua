@@ -561,6 +561,12 @@ L["INTERACTION_ZOOM"] = "与 NPC 对话时拉近镜头"
 L["INTERACTION_ZOOM_DESC"] = "商人、任务、银行、邮箱、拍卖行等窗口打开时拉近镜头；关闭后恢复之前的缩放。战斗始终优先。需要开启战斗缩放或坐骑缩放。"
 L["INTERACTION_ZOOM_FACTOR"] = "NPC 交互距离"
 L["INTERACTION_ZOOM_FACTOR_DESC"] = "NPC 窗口打开时的镜头距离。"
+L["STATUS_STATE_HOUSE"] = "房屋"
+L["HOUSE_HEADER"] = "玩家住宅"
+L["HOUSE_ZOOM"] = "房屋内使用单独距离"
+L["HOUSE_ZOOM_DESC"] = "非战斗时在房屋室内使用独立的镜头距离。房屋编辑器打开期间，智能缩放始终暂停，不干扰编辑器镜头。需要开启战斗缩放或坐骑缩放。"
+L["HOUSE_ZOOM_FACTOR"] = "房屋内距离"
+L["HOUSE_ZOOM_FACTOR_DESC"] = "非战斗时房屋室内的镜头距离。"
 
 -- Native settings window
 L["UI_OVERVIEW"] = "概览"
