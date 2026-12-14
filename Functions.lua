@@ -3465,7 +3465,11 @@ local function GetRestoreZoomTarget(db, oldState, newState, targetYards)
         return math.min(savedZoom, targetYards)
     end
 
-    if lastStateSource[newState] ~= oldState then
+    -- Adaptive: only when coming back to the state the camera came from
+    -- (mount -> combat -> mount), not to any earlier visit of that state.
+    -- RememberStateSource has already run for this change, so the old state's
+    -- own source is what tells where the camera came from.
+    if lastStateSource[oldState] ~= newState then
         return nil
     end
 
@@ -3631,7 +3635,13 @@ function Functions:UpdateSmartZoomState(event)
 
     local stateChanged = (newState ~= previousState)
     if stateChanged then
-        SaveCurrentZoomForState(previousState)
+        -- While a return to the previous state is still pending the camera
+        -- never got there: it still shows the state before it (a doorway
+        -- brushed during the indoor delay would otherwise save the indoor
+        -- distance as the player's normal zoom).
+        if not pendingReturnInfo then
+            SaveCurrentZoomForState(previousState)
+        end
         RememberStateSource(newState, previousState)
 
         if newState == ZOOM_STATE_MOUNT or newState == ZOOM_STATE_COMBAT then
@@ -3767,6 +3777,12 @@ function Functions:UpdateSmartZoomState(event)
 
             local nowState = ComputeDesiredState(liveDb)
             if nowState ~= newState then
+                -- The situation changed without an event that re-evaluated
+                -- it (e.g. back in the rested area at the edge of a city).
+                -- Dropping the return here left the state machine on a
+                -- state the camera never reached; evaluate it now instead.
+                Functions:InvalidateRuntimeCaches("combat-only")
+                Functions:UpdateSmartZoomState("auto_update")
                 return
             end
             capYards = Functions:GetSmartZoomCapYards(liveDb, targetYards)
@@ -3946,7 +3962,10 @@ function Functions:BeginPeek()
     local maxYards = NormalizeTargetYards(nil)
     local zoom = self:ReadCameraZoom()
     if not zoom then return false end
-    self._peek = { zoom = zoom }
+    -- A return delay that was still running (combat just ended, a dismount)
+    -- is cancelled below; remember it so the release can finish it.
+    local pending = pendingReturnInfo
+    self._peek = { zoom = zoom, pendingFireAt = pending and pending.fireAt or nil }
     stateToken = stateToken + 1
     CancelTransition()
     ApplyZoomTransition(maxYards, db.zoomTransitionTime or 0.5, maxYards)
@@ -3962,18 +3981,36 @@ function Functions:EndPeek()
     local db = DB()
     if not db then return true end
 
-    local capYards
-    if db.autoCombatZoom or db.autoMountZoom then
-        local _, targetYards = ComputeDesiredState(db)
+    local capYards, targetYards, _
+    local smart = db.autoCombatZoom or db.autoMountZoom
+    if smart then
+        _, targetYards = ComputeDesiredState(db)
         capYards = self:GetSmartZoomCapYards(db, targetYards)
     else
         capYards = (GetDistanceValue(db, "maxZoomFactor")) or db.maxZoomFactor
     end
     capYards = NormalizeTargetYards(capYards)
     local restoreYards = tonumber(peek.zoom) or capYards
+    -- The peek interrupted a pending return: the zoom it saved belongs to the
+    -- state the camera was leaving. Finish that return - now if its delay ran
+    -- out during the peek, otherwise when the rest of it has passed.
+    local remaining = nil
+    if smart and peek.pendingFireAt and targetYards then
+        remaining = peek.pendingFireAt - (GetTime and GetTime() or 0)
+        if remaining <= 0 or not (C_Timer and C_Timer.After) then
+            restoreYards, remaining = targetYards, nil
+        end
+    end
     stateToken = stateToken + 1
     CancelTransition()
     ApplyZoomTransition(math.min(restoreYards, capYards), db.zoomTransitionTime or 0.5, capYards)
+    if remaining then
+        local myToken = stateToken
+        C_Timer.After(remaining, function()
+            if myToken ~= stateToken or Functions._peek or afkActive then return end
+            Functions:UpdateSmartZoomState("manual_update")
+        end)
+    end
     -- A state that changed during the peek takes over from here.
     self:RequestUpdate()
     return true
@@ -4455,7 +4492,10 @@ function Functions:PrintRuntimeStatus()
     end
 end
 
-function Functions:AdjustCamera(forceNow)
+-- `reason` names the pass for UpdateSmartZoomState. Settings changes, login
+-- and loading screens use the default "manual_update", which re-applies the
+-- target at once. World refreshes pass their own reason (see RefreshWorldState).
+function Functions:AdjustCamera(forceNow, reason)
     ResolveOptionalLibs()
 
     local db = DB()
@@ -4476,7 +4516,7 @@ function Functions:AdjustCamera(forceNow)
         ApplyAfkZoom(db)
     elseif db.autoCombatZoom or db.autoMountZoom then
         if forceNow then
-            Functions:UpdateSmartZoomState(afkCamera.exiting and not afkCamera.changedZoom and "afk_exit" or "manual_update")
+            Functions:UpdateSmartZoomState(afkCamera.exiting and not afkCamera.changedZoom and "afk_exit" or reason or "manual_update")
         else
             Functions:RequestUpdate()
         end
@@ -4508,6 +4548,17 @@ function Functions:AdjustCamera(forceNow)
     end
 
     Functions:ApplyManagedCVars()
+end
+
+-- Zone borders, boss pulls and kills, flight path control and difficulty
+-- changes re-read the situation right away, but they are not a settings
+-- change: a pending return delay keeps running and a zoom the player chose in
+-- the current state stays. They used to run as "manual_update", which snapped
+-- the camera back to the preset on every zone border and skipped the combat
+-- return delay after a boss kill. Loading screens still force a full re-apply.
+function Functions:RefreshWorldState(event)
+    self:InvalidateRuntimeCaches()
+    self:AdjustCamera(true, "world_refresh")
 end
 
 local FOREVER_GROUND_EFFECT_SPECS = {
