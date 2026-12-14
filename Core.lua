@@ -57,12 +57,6 @@ ResolveOptionalLibs()
 local ENABLE_LOGGING = false
 local minimapInited = false
 
--- Logging
-local function LogEvent(event, ...)
-    if not ENABLE_LOGGING then return end
-    print(string.format("%s: [%s]", addonName, event), ...)
-end
-
 local function SafeCall(func, name, ...)
     if type(func) ~= "function" then return end
     local ok, err = pcall(func, ...)
@@ -811,7 +805,6 @@ frame:SetScript("OnEvent", function(self, event, ...)
     local handler = eventHandlers[event]
     if handler then
         if ns.Functions and ns.Functions.PerfCount then ns.Functions:PerfCount("events") end
-        -- LogEvent(event, ...)
         local ok, err = pcall(handler, event, ...)
         if not ok then
             print(string.format("|cffff0000%s Error in event %s:|r %s", addonName, tostring(event), tostring(err)))

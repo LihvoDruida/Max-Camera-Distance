@@ -3,7 +3,6 @@ ns.CameraStateController = ns.CameraStateController or {}
 local Controller = ns.CameraStateController
 
 local tonumber = tonumber
-local tostring = tostring
 local GetTime = GetTime
 
 local Compat = ns.Compat or {}
