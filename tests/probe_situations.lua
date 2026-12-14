@@ -10,7 +10,7 @@ _G.GetRealmName = function() return "Realm" end
 _G.UnitClass = function() return "Warrior", "WARRIOR" end
 local now = 100
 _G.GetTime = function() return now end
-local world = { mounted = false, taxi = false, vehicle = false, indoors = false, instance = false, combat = false }
+local world = { mounted = false, taxi = false, vehicle = false, indoors = false, instance = false, combat = false, house = false, editor = false }
 local zoom = 15
 _G.UnitIsAFK = function() return false end
 _G.IsMounted = function() return world.mounted end
@@ -20,6 +20,8 @@ _G.IsIndoors = function() return world.indoors end
 _G.UnitAffectingCombat = function() return world.combat end
 _G.InCombatLockdown = function() return world.combat end
 _G.GetCameraZoom = function() return zoom end
+_G.C_Housing = { IsInsideHouse = function() return world.house end }
+_G.C_HouseEditor = { IsHouseEditorActive = function() return world.editor end }
 _G.IsInInstance = function()
     if world.instance then return true, "party" end
     return false, "none"
@@ -240,7 +242,31 @@ assert(f:ClearInteractions() and not f:IsInteractionActive(), "loading screen di
 db.interactionZoom = false
 db.zoomRestoreSetting = "never"
 
--- 12. Slash command, bindings and events are wired.
+-- 12. Housing: own calm distance inside a house, combat returns to it, and
+--     the house editor pauses Smart Zoom entirely.
+assert(db.houseZoom == false and db.houseZoomFactor == 10, "housing defaults changed")
+assert(f:SupportsHousing(), "housing API not detected")
+reset()
+world.house = true
+assert(evaluate("house_off") == 15, "house distance applied while the option is off")
+db.houseZoom = true
+assert(evaluate("house") == 10 and stateOf() == "house", "house distance not applied")
+world.indoors, db.indoorZoom = true, true
+assert(evaluate("house_indoor") == 10, "indoor beat the house distance")
+world.combat = true
+assert(evaluate("house_combat") == 39, "combat did not win inside the house")
+world.combat = false
+assert(evaluate("house_combat_end", 20) == 10, "leaving combat did not return to the house distance")
+world.editor = true
+world.combat = true
+assert(evaluate("editor") == 10 and f:IsHouseEditorActive(), "Smart Zoom moved the camera while the house editor was open")
+world.editor, world.combat = false, false
+world.house, world.indoors = false, false
+assert(evaluate("editor_closed", 20) == 15, "Smart Zoom did not catch up after the editor closed")
+db.houseZoom = false
+reset()
+
+-- 13. Slash command, bindings and events are wired.
 local core = assert(io.open("Core.lua")):read("*a")
 local bindings = assert(io.open("Bindings.xml")):read("*a")
 local functions = assert(io.open("Functions.lua")):read("*a")
@@ -251,8 +277,9 @@ end
 assert(bindings:find('runOnUp="true"', 1, true), "peek binding does not see key release")
 assert(functions:find('command == "peek"', 1, true), "slash command peek missing")
 for _, event in ipairs({ "ZONE_CHANGED", "ZONE_CHANGED_INDOORS",
-    "PLAYER_INTERACTION_MANAGER_FRAME_SHOW", "PLAYER_INTERACTION_MANAGER_FRAME_HIDE" }) do
+    "PLAYER_INTERACTION_MANAGER_FRAME_SHOW", "PLAYER_INTERACTION_MANAGER_FRAME_HIDE",
+    "HOUSE_PLOT_ENTERED", "HOUSE_PLOT_EXITED", "HOUSE_EDITOR_MODE_CHANGED" }) do
     assert(core:find("eventHandlers." .. event .. " =", 1, true), "Core does not handle " .. event)
 end
 
-print("probe_situations: PASS (taxi, vehicle opt-in, indoor distance + doorway delay, combat return indoors, instances, poller, peek, NPC interaction)")
+print("probe_situations: PASS (taxi, vehicle opt-in, indoor distance + doorway delay, combat return indoors, instances, poller, peek, NPC interaction, housing)")
