@@ -73,6 +73,27 @@ for _, case in ipairs({ { "Retail", "12.1.0", 120100, 1 },
         db.afkZoomDistance = 4
     end
     db.autoCombatZoom = false
+    db.autoCombatZoom, db.smartZoomLimitsMaxDistance = true, false
+    f:AdjustCamera(true); flush()
+    zoom = 29
+    enter(); leave()
+    assert(zoom == 29, "AFK clipped the wheel distance to the normal preset")
+    for _, enabled in ipairs({ true, false }) do
+        db.afkZoomOut = enabled
+        zoom = 17
+        assert(f:BeginPeek())
+        enter(); assert(not f:IsPeekActive())
+        leave(); assert(zoom == 17, "AFK restored the temporary peek distance")
+    end
+    db.afkZoomOut, db.autoCombatZoom = true, false
+    brokenRead = true
+    assert(not f:BeginPeek(), "peek started without a restorable distance")
+    brokenRead = false
+    _G.C_HouseEditor = { IsHouseEditorActive = function() return true end }
+    afk = true; f:RefreshAfkMode(true)
+    assert(not f:IsAfkModeActive(), "AFK took over the editor")
+    _G.C_HouseEditor = nil
+    afk = false; f:RefreshAfkMode(false)
     zoom = 0; enter(); leave(); assert(zoom == 0, "first-person entry was lost")
     zoom = 16; enter(); db.afkZoomOut = false; f:RefreshAfkMode(true)
     assert(zoom == 16, "disabling AFK zoom did not restore entry zoom")

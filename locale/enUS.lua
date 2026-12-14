@@ -394,7 +394,7 @@ L["MINIMAP_TOOLTIP_OPEN_SETTINGS"] = 'Click to open settings'
 L["SETTINGS_APPLIED_FULL"] = "|cff00ff00Applied|r — distance: %.1f |cff888888(transition %.2fs)|r"
 
 -- Runtime diagnostics and slash commands
-L["CMD_USAGE"] = 'Usage: /mcd config | autozoom | automount | peek | preset [next|prev] | comfort | status | perf [reset] | deps | fastzoom | slowzoom | reset | debug on | debug off'
+L["CMD_USAGE"] = 'Usage: /mcd config | autozoom [on|off] | automount [on|off] | peek | preset [next|prev] | comfort [on|off] | shoulder [toggle|swap|center|config] | status | perf [reset] | gamepad [cvars] | deps | fastzoom | slowzoom | reset | debug on | debug off'
 L["STATUS_STATE_AFK"] = 'AFK'
 L["STATUS_STATE_DRAGONRACE_FIRST_PERSON"] = 'Dragon Race First Person'
 L["STATUS_STATE_NORMAL"] = 'Normal'
@@ -581,6 +581,8 @@ L["COMFORT_APPLY_DESC"] = "One click: reduce unexpected camera movement, turn of
 L["COMFORT_RESTORE"] = "Restore Settings from Before Comfort Mode"
 L["COMFORT_RESTORE_DESC"] = "Puts back the shake, Skyriding effect and camera settings that were in place before Comfort Mode was applied."
 L["MSG_COMFORT_APPLIED"] = "Comfort Mode applied: %d settings changed, %d skipped (missing on this client or locked in combat)."
+L["MSG_COMFORT_PENDING"] = "Settings still to restore: %d. Original values saved. Retry /mcd comfort off."
+L["UI_PROFILE_CHANGED"] = "The active profile changed. Action cancelled."
 L["MSG_COMFORT_RESTORED"] = "Settings from before Comfort Mode restored."
 L["MSG_COMFORT_NOTHING"] = "Comfort Mode is not applied; nothing to restore."
 L["STATUS_STATE_INDOOR"] = "Indoors"

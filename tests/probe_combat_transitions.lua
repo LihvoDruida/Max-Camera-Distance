@@ -122,6 +122,16 @@ for _, case in ipairs({ { "Retail", "12.1.0", 120100, 1 }, { "Forever", "1.60.1"
 
     f:AdjustCamera(true); RunDueTimers()
 
+    -- Changing activity without dropping combat can leave the wheel cap unchanged.
+    db.maxZoomFactor, db.dungeonCombatZoomFactor = 39, 28
+    combat.player = true
+    Pass("world_pull")
+    instanceKind = "party"
+    Pass("zone_changed")
+    assert(controller.targetYards == 28 and zoom == 28, label .. "stale combat distance " .. tostring(controller.targetYards) .. "/" .. tostring(zoom))
+    instanceKind, combat.player = nil, false
+    db.maxZoomFactor, db.dungeonCombatZoomFactor = 25, 35
+    f:AdjustCamera(true); RunDueTimers()
     -- 1) Premature return: one routine pass 0.11 s after leaving combat used to
     --    apply the normal distance immediately and drop the 3 s delay.
     combat.player = true

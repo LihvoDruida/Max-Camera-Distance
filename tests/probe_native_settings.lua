@@ -241,6 +241,12 @@ ns.Database.db.profile.maxZoomFactor = 25
 assert(ns.Database.db.profiles["My test profile"].maxZoomFactor == 31, "copy aliases source data")
 assert(p.reset == nil, "profiles page shows two reset buttons")
 local reset = { option = p.resetBtn, info = { "profiles", "resetBtn" }, name = "Reset", desc = "" }
+-- A specialization can switch profiles while confirmation is open.
+ui:Apply(reset)
+ns.Database.db:SetProfile("My test profile")
+commit = ui.confirm.callback; ui.confirm:Hide(); commit()
+assert(ns.Database.db.profile.maxZoomFactor == 31, "stale confirmation reset a different profile")
+ns.Database.db:SetProfile(original)
 ui:Apply(reset); assert(ui.confirm:IsShown())
 commit = ui.confirm.callback; ui.confirm:Hide(); commit()
 assert(ns.Database.db.profile.maxZoomFactor == ns.Database:GetDefaultProfile().maxZoomFactor)

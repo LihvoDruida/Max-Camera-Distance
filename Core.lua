@@ -708,6 +708,7 @@ local function OnHousingChanged(event)
     local db = ns.Database and ns.Database.db and ns.Database.db.profile
     if not db then return end
     if event == "HOUSE_EDITOR_MODE_CHANGED" then
+        RefreshAfkRelevantState()
         if ns.Functions and ns.Functions.ScheduleStabilizedUpdate then
             SafeCall(ns.Functions.ScheduleStabilizedUpdate, "ScheduleStabilizedUpdate", ns.Functions, { 0, 0.25 }, true)
         end

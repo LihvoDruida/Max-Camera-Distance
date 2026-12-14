@@ -2590,10 +2590,20 @@ local function StartAfkRotation(db)
     end
 end
 
+function Functions:ReadCameraZoom()
+    local value = SafeValueCall(GetCameraZoom)
+    if Compat.Plain then value = Compat.Plain(value) end
+    value = tonumber(value)
+    if value and value >= 0 and value < math.huge then return value end
+    return nil
+end
+
 local function CanEnterAfkMode(db)
     if not db or not db.afkMode then
         return false, "disabled"
     end
+
+    if Functions:IsHouseEditorActive() then return false, "house_editor" end
 
     if not IsPlayerAFKSafe() then
         return false, "not_afk"
@@ -2637,19 +2647,16 @@ local function EnterAfkMode(db)
     afkCamera.pendingToken = nil
     -- AFK takes the camera over; a held peek would otherwise outlive it and
     -- keep Smart Zoom paused after the player is back.
+    local peek = Functions._peek
     Functions._peek = nil
 
     Functions:InvalidateRuntimeCaches()
     ResolveOptionalLibs()
     afkCamera.state, afkCamera.cap, afkCamera.context = ResolveZoomTarget(db)
     afkCamera.profile, afkCamera.smartState = db, currentZoomState
-    afkCamera.zoom = SafeValueCall(GetCameraZoom)
-    if Compat.Plain then afkCamera.zoom = Compat.Plain(afkCamera.zoom) end
-    afkCamera.zoom = tonumber(afkCamera.zoom)
-    if afkCamera.zoom and (afkCamera.zoom ~= afkCamera.zoom or afkCamera.zoom < 0 or afkCamera.zoom == math.huge) then
-        afkCamera.zoom = nil
-    end
-    afkCamera.changedZoom = false
+    afkCamera.zoom = peek and peek.zoom or Functions:ReadCameraZoom()
+    -- A peek already moved the camera even when AFK zoom itself is disabled.
+    afkCamera.changedZoom = peek ~= nil
     afkActive = true
     afkResumeAfterCombat = false
 
@@ -2704,7 +2711,9 @@ ExitAfkMode = function(reason, suppressUntilClear, restoreCamera)
             if db == afkCamera.profile and state == afkCamera.state
                 and context == afkCamera.context and math_abs(cap - afkCamera.cap) < 0.01 then
                 afkCamera.sameContext = true
-                if afkCamera.changedZoom then afkCamera.restoreZoom = math.min(afkCamera.zoom, cap) end
+                -- ApplyZoomTransition clamps to the actual wheel limit. The
+                -- activity target can be closer than a valid manual zoom.
+                if afkCamera.changedZoom then afkCamera.restoreZoom = afkCamera.zoom end
             end
         end
         afkCamera.exiting = true
@@ -2949,7 +2958,8 @@ function Functions:ApplyShoulderOffset(force)
 
     local offset, fadeStart, fadeEnd, smartFade, compensate = self:GetShoulderSettings(db)
 
-    local currentZoom = (GetCameraZoom and GetCameraZoom()) or 0
+    local currentZoom = self:ReadCameraZoom()
+    if not currentZoom then return false, false end
     if (not force)
         and shoulderHandlerFrame.lastZoom >= 0
         and math_abs(shoulderHandlerFrame.lastZoom - currentZoom) < SHOULDER.ZOOM_EPSILON then
@@ -3424,7 +3434,7 @@ local function SaveCurrentZoomForState(state)
         end
         return
     end
-    local currentZoom = GetCameraZoom and GetCameraZoom()
+    local currentZoom = Functions:ReadCameraZoom()
     if currentZoom == nil then return end
     lastZoomByState[state] = currentZoom
 end
@@ -3475,7 +3485,7 @@ local function HasStateManualOverride(state, targetYards, transitionTime, db)
         return false
     end
 
-    local currentZoom = GetCameraZoom and GetCameraZoom()
+    local currentZoom = Functions:ReadCameraZoom()
     if currentZoom == nil or targetYards == nil then
         return stateManualOverride[state]
     end
@@ -3602,6 +3612,10 @@ function Functions:UpdateSmartZoomState(event)
         CameraStateController:SetState(newState, targetYards, snapshot and snapshot.resolvedContext, event or "smart_zoom")
     end
 
+    -- A zone change can select a new combat target without changing state
+    -- or wheel cap. Those two alone cannot identify a redundant update.
+    local changedActivity = previousState == ZOOM_STATE_COMBAT and newState == ZOOM_STATE_COMBAT
+        and snapshot and snapshot.resolvedContext ~= previousCombatContext
     if snapshot and snapshot.resolvedContext and newState == ZOOM_STATE_COMBAT then
         lastCombatContext = snapshot.resolvedContext
     end
@@ -3641,7 +3655,7 @@ function Functions:UpdateSmartZoomState(event)
     -- The delayed cap reduction belongs to the current animation. A queued
     -- event must not restart it at the preset distance while restoring a
     -- closer saved zoom. Explicit edits still replace the transition.
-    if newState == currentZoomState and event ~= "manual_update"
+    if not changedActivity and newState == currentZoomState and event ~= "manual_update"
         and runtimeCache.pendingZoomCap == capYards and not afkCamera.exiting then
         NotifyConfigChanged(newState, targetYards)
         return
@@ -3676,7 +3690,7 @@ function Functions:UpdateSmartZoomState(event)
         NotifyConfigChanged(newState, targetYards)
         return
     end
-    if stateSame and capAligned and event ~= "manual_update"
+    if stateSame and not changedActivity and capAligned and event ~= "manual_update"
         and not (afkCamera.exiting and afkCamera.changedZoom) then
         NotifyConfigChanged(newState, targetYards)
         return
@@ -3930,7 +3944,9 @@ function Functions:BeginPeek()
     local db = DB()
     if not db then return false end
     local maxYards = NormalizeTargetYards(nil)
-    self._peek = { zoom = GetCameraZoom and GetCameraZoom() or nil }
+    local zoom = self:ReadCameraZoom()
+    if not zoom then return false end
+    self._peek = { zoom = zoom }
     stateToken = stateToken + 1
     CancelTransition()
     ApplyZoomTransition(maxYards, db.zoomTransitionTime or 0.5, maxYards)
@@ -3941,6 +3957,8 @@ function Functions:EndPeek()
     local peek = self._peek
     if not peek then return false end
     self._peek = nil
+    if self:IsHouseEditorActive() then return true end
+    self:InvalidateRuntimeCaches()
     local db = DB()
     if not db then return true end
 
@@ -4001,7 +4019,7 @@ function Functions:GetComfortCVarStore(create)
     if type(raw.global.comfortCVars) ~= "table" and create then
         raw.global.comfortCVars = {}
     end
-    return raw.global.comfortCVars
+    if type(raw.global.comfortCVars) == "table" then return raw.global.comfortCVars end
 end
 
 -- Profiles saved before the split kept the CVars next to the options.
@@ -4012,7 +4030,7 @@ function Functions:MigrateComfortSaved(db)
     if store and next(store) == nil then
         for name, value in pairs(saved.cvars) do store[name] = value end
     end
-    saved.cvars = nil
+    if store then saved.cvars = nil end
 end
 
 function Functions:IsComfortModeApplied(db)
@@ -4030,13 +4048,13 @@ function Functions:ApplyComfortMode()
     self:MigrateComfortSaved(db)
     local saved = type(db.comfortSaved) == "table" and db.comfortSaved or { options = {} }
     saved.options = type(saved.options) == "table" and saved.options or {}
-    local cvarStore = self:GetComfortCVarStore(true) or {}
+    local cvarStore = self:GetComfortCVarStore(true)
     local applied, skipped = 0, 0
 
     for _, entry in ipairs(self.COMFORT_CVARS) do
         if Compat.HasCVar and Compat.HasCVar(entry.name) then
             local before = Compat.SafeGetCVar and Compat.SafeGetCVar(entry.name)
-            if Compat.SafeSetCVar and Compat.SafeSetCVar(entry.name, entry.value) then
+            if cvarStore and before ~= nil and Compat.SafeSetCVar and Compat.SafeSetCVar(entry.name, entry.value) then
                 if cvarStore[entry.name] == nil then
                     cvarStore[entry.name] = before
                 end
@@ -4072,21 +4090,45 @@ function Functions:RestoreComfortMode()
     local hasCVars = cvarStore and next(cvarStore) ~= nil
     if type(saved) ~= "table" and not hasCVars then return false end
 
+    local remaining = 0
     if hasCVars then
-        for name, value in pairs(cvarStore) do
-            if Compat.SafeSetCVar then Compat.SafeSetCVar(name, value) end
+        -- Only restore known keys. Never replay arbitrary saved variables.
+        local pending = {}
+        for _, entry in ipairs(self.COMFORT_CVARS) do
+            local value = cvarStore[entry.name]
+            if value ~= nil and not (Compat.SafeSetCVar and Compat.SafeSetCVar(entry.name, value)) then
+                pending[entry.name] = value
+                remaining = remaining + 1
+            end
         end
-        _G.MaxCameraDistanceDB.global.comfortCVars = nil
+        _G.MaxCameraDistanceDB.global.comfortCVars = remaining > 0 and pending or nil
     end
-    if type(saved) == "table" then
-        for key, value in pairs(saved.options or {}) do
-            db[key] = value
+    if type(saved) == "table" and type(saved.options) == "table" then
+        for _, entry in ipairs(self.COMFORT_OPTIONS) do
+            local value = saved.options[entry.key]
+            if type(value) == "boolean" then db[entry.key] = value end
         end
     end
     db.comfortSaved = nil
     self:AdjustCamera(true)
     NotifyConfigChanged()
-    return true
+    return remaining == 0, remaining
+end
+
+function Functions:RunComfortCommand(arg)
+    if arg == "off" or (arg == "" and self:IsComfortModeApplied()) then
+        local restored, remaining = self:RestoreComfortMode()
+        if remaining and remaining > 0 then
+            self:SendMessage(string.format(L["MSG_COMFORT_PENDING"], remaining))
+        else
+            self:SendMessage(restored and L["MSG_COMFORT_RESTORED"] or L["MSG_COMFORT_NOTHING"])
+        end
+    elseif arg == "on" or arg == "" then
+        local applied, skipped = self:ApplyComfortMode()
+        self:SendMessage(string.format(L["MSG_COMFORT_APPLIED"], applied, skipped))
+    else
+        self:SendMessage("/mcd comfort [on|off]")
+    end
 end
 
 -- =====================================================================
@@ -4322,7 +4364,7 @@ function Functions:PrintRuntimeStatus()
             .. " support=" .. support.status .. " product=" .. tostring(support.product or "unlisted")
             .. " snapshotBuild=" .. tostring(support.observedBuild or "unknown"))
     end
-    self:SendMessage(" - zoom: " .. tostring((GetCameraZoom and GetCameraZoom()) or "unknown"))
+    self:SendMessage(" - zoom: " .. tostring(self:ReadCameraZoom() or "unknown"))
     local softTarget = self:GetSoftTargetIconsState()
     if softTarget.supported then
         local profileName = ns.Database and ns.Database.db and ns.Database.db.GetCurrentProfile
@@ -4985,7 +5027,7 @@ function Functions:SlashCmdHandler(msg)
     local db = ns.Database.db.profile
 
     if command == "" or command == "help" then
-        Functions:SendMessage(L["CMD_USAGE"] or "Usage: /mcd config | autozoom | automount | peek | preset [next|prev] | comfort [on|off] | shoulder [toggle|swap|center] | status | perf [reset] | gamepad [cvars] | deps | fastzoom | slowzoom | reset | debug on | debug off")
+        Functions:SendMessage(L["CMD_USAGE"] or "Usage: /mcd config | autozoom [on|off] | automount [on|off] | peek | preset [next|prev] | comfort [on|off] | shoulder [toggle|swap|center] | status | perf [reset] | gamepad [cvars] | deps | fastzoom | slowzoom | reset | debug on | debug off")
 
     elseif command == "config" then
         if ns.Config and ns.Config.Open then
@@ -4994,17 +5036,24 @@ function Functions:SlashCmdHandler(msg)
             Functions:SendMessage(L["MSG_SETTINGS_NOT_READY"])
         end
 
-    elseif command == "autozoom" then
-        db.autoCombatZoom = not db.autoCombatZoom
-        Functions:AdjustCamera(true)
-        local state = db.autoCombatZoom and (L["ENABLED"] or "|cff00ff00Enabled|r") or (L["DISABLED"] or "|cffff0000Disabled|r")
-        Functions:SendMessage(L["MSG_AUTO_COMBAT_ZOOM"] .. ": " .. state)
-
-    elseif command == "automount" then
-        db.autoMountZoom = not db.autoMountZoom
-        Functions:AdjustCamera(true)
-        local state = db.autoMountZoom and (L["ENABLED"] or "|cff00ff00Enabled|r") or (L["DISABLED"] or "|cffff0000Disabled|r")
-        Functions:SendMessage(L["MSG_AUTO_MOUNT_ZOOM"] .. ": " .. state)
+    elseif command == "autozoom" or command == "automount" then
+        local combat = command == "autozoom"
+        local key = combat and "autoCombatZoom" or "autoMountZoom"
+        local enabled = not db[key]
+        if arg == "on" or arg == "off" then
+            enabled = arg == "on"
+        elseif arg ~= "" and arg ~= "toggle" then
+            self:SendMessage("/mcd " .. command .. " [on|off|toggle]")
+            return
+        end
+        -- Repeating a macro must not restart the transition or undo wheel input.
+        if db[key] ~= enabled then
+            db[key] = enabled
+            self:AdjustCamera(true)
+            NotifyConfigChanged()
+        end
+        local label = combat and L["MSG_AUTO_COMBAT_ZOOM"] or L["MSG_AUTO_MOUNT_ZOOM"]
+        self:SendMessage(label .. ": " .. (enabled and L["ENABLED"] or L["DISABLED"]))
 
     elseif command == "shoulder" or command == "actioncam" then
         if arg == "toggle" or arg == "" then
@@ -5028,24 +5077,17 @@ function Functions:SlashCmdHandler(msg)
             Functions:BeginPeek()
         elseif arg == "up" then
             Functions:EndPeek()
-        else
+        elseif arg == "" then
             Functions:TogglePeek()
+        else
+            self:SendMessage("/mcd peek [down|up]")
         end
 
     elseif command == "preset" then
         Functions:RunPresetCommand(arg)
 
     elseif command == "comfort" then
-        if arg == "off" or (arg == "" and Functions:IsComfortModeApplied(db)) then
-            if Functions:RestoreComfortMode() then
-                Functions:SendMessage(L["MSG_COMFORT_RESTORED"])
-            else
-                Functions:SendMessage(L["MSG_COMFORT_NOTHING"])
-            end
-        else
-            local applied, skipped = Functions:ApplyComfortMode()
-            Functions:SendMessage(string.format(L["MSG_COMFORT_APPLIED"], applied, skipped))
-        end
+        self:RunComfortCommand(arg)
 
     elseif command == "status" then
         Functions:PrintRuntimeStatus()
@@ -5087,7 +5129,7 @@ function Functions:SlashCmdHandler(msg)
         Functions:SendMessage(L["MSG_SLOW_ZOOM"])
         NotifyConfigChanged()
 
-    elseif command == "reset" then
+    elseif command == "reset" and arg == "" then
         local ok = ns.Database and ns.Database.ResetCurrentProfile and ns.Database:ResetCurrentProfile()
         if ok then
             if ns.ReactiveZoom and ns.ReactiveZoom.Refresh then
@@ -5116,6 +5158,6 @@ function Functions:SlashCmdHandler(msg)
         end
 
     else
-        Functions:SendMessage(L["CMD_USAGE"] or "Usage: /mcd config | autozoom | automount | status | perf [reset] | deps | fastzoom | slowzoom | reset | debug on | debug off")
+        Functions:SendMessage(L["CMD_USAGE"] or "Usage: /mcd config | autozoom [on|off] | automount [on|off] | status | perf [reset] | deps | fastzoom | slowzoom | reset | debug on | debug off")
     end
 end

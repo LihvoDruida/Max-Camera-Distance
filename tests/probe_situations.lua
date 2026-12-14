@@ -269,6 +269,13 @@ assert(evaluate("editor_closed", 20) == 15, "Smart Zoom did not catch up after t
 world.editor = true
 assert(not f:BeginPeek() and not f:IsPeekActive(), "peek moved the house editor camera")
 world.editor = false
+world.editor = false
+assert(f:BeginPeek()); advance(0)
+world.editor, zoom = true, 23
+assert(f:EndPeek()); advance(1)
+assert(zoom == 23 and not f:IsPeekActive(), "peek release moved the editor camera")
+world.editor = false
+f:AdjustCamera(true); advance(1)
 -- A peek held through a loading screen does not leave Smart Zoom paused.
 f:BeginPeek(); advance(0)
 f:EndPeek(); advance(0)
@@ -364,6 +371,20 @@ f.SendMessage = function(_, text) said[#said + 1] = text end
 assert(f:RunPresetCommand("next") == "close", "/mcd preset next failed")
 assert(#said == 1, "/mcd preset next did not report the new preset")
 assert(f:RunPresetCommand("bogus") == nil and #said == 2, "/mcd preset bogus did not print usage")
+for command, key in pairs({ autozoom = "autoCombatZoom", automount = "autoMountZoom" }) do
+    f:SlashCmdHandler(command .. " OFF ")
+    assert(db[key] == false)
+    f:SlashCmdHandler(command .. " off")
+    f:SlashCmdHandler(command .. " of")
+    assert(db[key] == false, "repeated or invalid command toggled zoom")
+    f:SlashCmdHandler(command)
+    assert(db[key] == true, "key binding no longer toggles zoom")
+    zoom = 19
+    f:SlashCmdHandler(command .. " on")
+    assert(db[key] and zoom == 19, "repeated on moved the camera")
+end
+f:SlashCmdHandler("peek typo")
+assert(not f:IsPeekActive())
 f.SendMessage = send
 f:CyclePreset("manual")
 reset()

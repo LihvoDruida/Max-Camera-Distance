@@ -353,7 +353,7 @@ L["MINIMAP_TOOLTIP_OPEN_SETTINGS"] = 'Cliquez pour ouvrir les paramètres'
 L["SETTINGS_APPLIED_FULL"] = "|cff00ff00Appliqué|r — distance : %.1f |cff888888(transition %.2fs)|r"
 
 -- Runtime diagnostics and slash commands
-L["CMD_USAGE"] = 'Utilisation : /mcd config | autozoom | automount | peek | preset [next|prev] | comfort | status | perf [reset] | deps | fastzoom | slowzoom | reset | debug on | debug off'
+L["CMD_USAGE"] = 'Utilisation : /mcd config | autozoom [on|off] | automount [on|off] | peek | preset [next|prev] | comfort [on|off] | shoulder [toggle|swap|center|config] | status | perf [reset] | gamepad [cvars] | deps | fastzoom | slowzoom | reset | debug on | debug off'
 L["STATUS_STATE_AFK"] = 'ABS'
 L["STATUS_STATE_DRAGONRACE_FIRST_PERSON"] = 'Course draconique première personne'
 L["STATUS_STATE_NORMAL"] = 'Normal'
@@ -491,6 +491,8 @@ L["COMFORT_APPLY_DESC"] = "Un clic : réduit les mouvements inattendus de la cam
 L["COMFORT_RESTORE"] = "Restaurer les réglages d'avant le mode confort"
 L["COMFORT_RESTORE_DESC"] = "Remet les secousses, les effets du vol dynamique et les réglages de caméra en place avant l'application du mode confort."
 L["MSG_COMFORT_APPLIED"] = "Mode confort appliqué : %d réglages modifiés, %d ignorés (absents sur ce client ou verrouillés en combat)."
+L["MSG_COMFORT_PENDING"] = "Réglages restant à restaurer : %d. Valeurs conservées. Réessayez /mcd comfort off."
+L["UI_PROFILE_CHANGED"] = "Le profil actif a changé. Action annulée."
 L["MSG_COMFORT_RESTORED"] = "Réglages d'avant le mode confort restaurés."
 L["MSG_COMFORT_NOTHING"] = "Le mode confort n'est pas appliqué ; rien à restaurer."
 L["STATUS_STATE_INDOOR"] = "Intérieur"

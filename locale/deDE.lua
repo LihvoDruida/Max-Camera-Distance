@@ -353,7 +353,7 @@ L["MINIMAP_TOOLTIP_OPEN_SETTINGS"] = 'Klicken, um die Einstellungen zu öffnen'
 L["SETTINGS_APPLIED_FULL"] = "|cff00ff00Angewendet|r — Distanz: %.1f |cff888888(Übergang %.2fs)|r"
 
 -- Runtime diagnostics and slash commands
-L["CMD_USAGE"] = 'Verwendung: /mcd config | autozoom | automount | peek | preset [next|prev] | comfort | status | perf [reset] | deps | fastzoom | slowzoom | reset | debug on | debug off'
+L["CMD_USAGE"] = 'Verwendung: /mcd config | autozoom [on|off] | automount [on|off] | peek | preset [next|prev] | comfort [on|off] | shoulder [toggle|swap|center|config] | status | perf [reset] | gamepad [cvars] | deps | fastzoom | slowzoom | reset | debug on | debug off'
 L["STATUS_STATE_AFK"] = 'AFK'
 L["STATUS_STATE_DRAGONRACE_FIRST_PERSON"] = 'Drachenrennen-Egoansicht'
 L["STATUS_STATE_NORMAL"] = 'Normal'
@@ -491,6 +491,8 @@ L["COMFORT_APPLY_DESC"] = "Ein Klick: unerwartete Kamerabewegung reduzieren, Sch
 L["COMFORT_RESTORE"] = "Einstellungen von vor dem Komfortmodus wiederherstellen"
 L["COMFORT_RESTORE_DESC"] = "Stellt Wackeln, Himmelsreiten-Effekte und Kameraeinstellungen wieder her, die vor dem Komfortmodus galten."
 L["MSG_COMFORT_APPLIED"] = "Komfortmodus angewendet: %d Einstellungen geändert, %d übersprungen (auf diesem Client nicht vorhanden oder im Kampf gesperrt)."
+L["MSG_COMFORT_PENDING"] = "Noch ausstehende Einstellungen: %d. Ursprüngliche Werte gespeichert. /mcd comfort off erneut versuchen."
+L["UI_PROFILE_CHANGED"] = "Das aktive Profil hat sich geändert. Aktion abgebrochen."
 L["MSG_COMFORT_RESTORED"] = "Einstellungen von vor dem Komfortmodus wiederhergestellt."
 L["MSG_COMFORT_NOTHING"] = "Komfortmodus ist nicht aktiv; nichts wiederherzustellen."
 L["STATUS_STATE_INDOOR"] = "Drinnen"

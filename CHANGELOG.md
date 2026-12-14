@@ -1,5 +1,13 @@
 # Unreleased
 
+- Restore the pre-peek wheel distance after AFK, including when it exceeds the
+  Smart Zoom target. Leave the housing editor camera alone on peek release.
+- Apply the new combat distance when switching activities with the same wheel limit.
+- Keep blocked Comfort Mode restores for retry with `/mcd comfort off`.
+- Cancel pending settings confirmations when the destination profile changes.
+- Add explicit on/off arguments to `/mcd autozoom` and `/mcd automount`.
+  Existing bindings still toggle. Update command help in all five translations.
+
 - Fix blurry / changed graphics: the addon no longer owns global graphics CVars
   by default. "Sharpen the Image (FSR)" (resampleAlwaysSharpen) is now a
   Game setting / Always on / Always off choice; "Game setting" (default) never
