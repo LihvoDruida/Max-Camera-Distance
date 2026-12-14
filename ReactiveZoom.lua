@@ -411,6 +411,9 @@ local function CreateWrapper(zoomIn, previous, generation)
         if IsProgrammaticZoom((...)) then
             return previous(increments, ...)
         end
+        -- A real wheel notch: Smart Zoom must know the player took the camera
+        -- (the eased path below never reaches the hooked native function).
+        if ns.Functions and ns.Functions.NotePlayerZoom then ns.Functions:NotePlayerZoom() end
         -- The native APIs accept an omitted increment and default it to 1.
         -- The old wrapper silently converted nil to 0, freezing such calls.
         local amount = increments == nil and 1 or tonumber(increments)
