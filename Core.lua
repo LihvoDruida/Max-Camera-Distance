@@ -189,8 +189,8 @@ local function InstallCameraViewHooks()
     local function ScheduleViewRestoreRefresh()
         -- SetView / ResetView teleport the camera. Reactive Zoom's accumulated
         -- target refers to the old position and must go.
-        if ns.ReactiveZoom and ns.ReactiveZoom.ResetTarget then
-            ns.ReactiveZoom:ResetTarget()
+        if ns.Functions and ns.Functions.ReleaseCameraTransition then
+            SafeCall(ns.Functions.ReleaseCameraTransition, "ReleaseCameraTransition", ns.Functions)
         end
 
         if ns.Functions and ns.Functions.ScheduleStabilizedUpdate then
@@ -208,9 +208,7 @@ local function InstallCameraViewHooks()
     if type(_G.ResetView) == "function" then
         pcall(hooksecurefunc, "ResetView", ScheduleViewRestoreRefresh)
     end
-    if type(_G.SaveView) == "function" then
-        pcall(hooksecurefunc, "SaveView", ScheduleViewRestoreRefresh)
-    end
+    -- SaveView records a position without changing it. Leave active moves alone.
 end
 
 local function ScheduleStartupCameraRefresh()
@@ -728,6 +726,9 @@ local function OnHousingChanged(event)
     local db = ns.Database and ns.Database.db and ns.Database.db.profile
     if not db then return end
     if event == "HOUSE_EDITOR_MODE_CHANGED" then
+        if ns.Functions and ns.Functions.ReleaseCameraTransition and ns.Functions:IsHouseEditorActive() then
+            SafeCall(ns.Functions.ReleaseCameraTransition, "ReleaseCameraTransition", ns.Functions)
+        end
         RefreshAfkRelevantState()
         if ns.Functions and ns.Functions.ScheduleStabilizedUpdate then
             SafeCall(ns.Functions.ScheduleStabilizedUpdate, "ScheduleStabilizedUpdate", ns.Functions, { 0, 0.25 }, true)

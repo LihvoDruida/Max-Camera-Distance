@@ -187,7 +187,15 @@ end
 -- camera - a situation change, SetView, or this addon applying a new cap.
 -- Otherwise the next notch would ease back to a target that is no longer where
 -- the player is looking.
+local function StopWheel()
+    if ReactiveZoom.wheelActive and LibCamera and LibCamera.StopZooming then
+        pcall(LibCamera.StopZooming, LibCamera)
+    end
+    ReactiveZoom.wheelActive = false
+end
+
 function ReactiveZoom:ResetTarget()
+    StopWheel()
     reactiveZoomTarget = nil
     passthroughPending, passthroughActive = false, false
     passthroughStartZoom, lastWatchedZoom = nil, nil
@@ -221,6 +229,7 @@ end
 -- the notch over, and has FINISHED once the camera stops changing between
 -- frames.
 local function PassThrough(zoomIn, increments)
+    StopWheel()
     passthroughPending = true
     passthroughActive = false
     passthroughStartZoom = SafeGetCameraZoom()
@@ -252,13 +261,6 @@ local function HandleWheel(zoomIn, increments)
 
     increments = increments + addAlways
 
-    -- The heart of it: if the camera has not caught up with the target yet, the
-    -- player is still spinning the wheel, so make this notch bigger. That is
-    -- what turns a fast spin into a long travel instead of many small ones.
-    if reactiveZoomTarget and math_abs(reactiveZoomTarget - currentZoom) > addThreshold then
-        increments = increments + addExtra
-    end
-
     -- Reversing direction invalidates the accumulated target.
     if reactiveZoomTarget then
         if zoomIn and reactiveZoomTarget > currentZoom then
@@ -266,6 +268,13 @@ local function HandleWheel(zoomIn, increments)
         elseif not zoomIn and reactiveZoomTarget < currentZoom then
             reactiveZoomTarget = nil
         end
+    end
+
+    -- The heart of it: if the camera has not caught up with the target yet, the
+    -- player is still spinning the wheel, so make this notch bigger. That is
+    -- what turns a fast spin into a long travel instead of many small ones.
+    if reactiveZoomTarget and math_abs(reactiveZoomTarget - currentZoom) > addThreshold then
+        increments = increments + addExtra
     end
 
     reactiveZoomTarget = reactiveZoomTarget or currentZoom
@@ -299,6 +308,7 @@ local function HandleWheel(zoomIn, increments)
     -- Already pinned at either end; nothing to do.
     if (reactiveZoomTarget >= maxZoom and currentZoom >= maxZoom)
         or (reactiveZoomTarget == 0 and currentZoom == 0) then
+        ReactiveZoom:ResetTarget()
         return
     end
 
@@ -315,7 +325,9 @@ local function HandleWheel(zoomIn, increments)
         return
     end
 
-    local ok = pcall(LibCamera.SetZoom, LibCamera, reactiveZoomTarget, zoomTime, ResolveEasing(db))
+    local ok = pcall(LibCamera.SetZoom, LibCamera, reactiveZoomTarget, zoomTime, ResolveEasing(db),
+        function() ReactiveZoom.wheelActive = false end)
+    ReactiveZoom.wheelActive = ok
     if not ok then
         reactiveZoomTarget = nil
         PassThrough(zoomIn, increments)
@@ -366,6 +378,7 @@ watchdog:SetScript("OnUpdate", function(_, elapsed)
 
     -- No animation owns the camera anymore. A future wheel notch starts from the
     -- real camera position, so keeping an idle target/watchdog buys nothing.
+    ReactiveZoom.wheelActive = false
     reactiveZoomTarget = nil
     lastWatchedZoom = nil
     watchdog:Hide()
@@ -390,6 +403,9 @@ local function CreateWrapper(zoomIn, previous, generation)
         -- Stale generations and the disabled state are pure pass-throughs to
         -- the predecessor captured for THIS wrapper, with untouched arguments.
         if generation ~= activeGeneration or not ReactiveZoom:IsEnabled() then
+            return previous(increments, ...)
+        end
+        if ns.Functions and ns.Functions.IsHouseEditorActive and ns.Functions:IsHouseEditorActive() then
             return previous(increments, ...)
         end
         if IsProgrammaticZoom((...)) then
@@ -426,13 +442,10 @@ function ReactiveZoom:Install()
 end
 
 function ReactiveZoom:Uninstall()
+    -- Smart Zoom and the wheel share a library. Disabling the wheel must
+    -- not abort an unrelated mount, combat or AFK animation.
     self:ResetTarget()
     if not installed then return end
-
-    -- Stop an in-flight easing before the native handlers regain control.
-    if LibCamera and type(LibCamera.StopZooming) == "function" then
-        pcall(LibCamera.StopZooming, LibCamera)
-    end
 
     -- Do not overwrite a camera function subsequently installed by another
     -- addon. If it wraps ours, our inactive wrapper still passes through.
@@ -449,7 +462,6 @@ function ReactiveZoom:Uninstall()
 end
 
 function ReactiveZoom:Refresh()
-    self:ResetTarget()
     if self:IsEnabled() then
         self:Install()
     else
