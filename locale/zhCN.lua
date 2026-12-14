@@ -567,6 +567,12 @@ L["HOUSE_ZOOM"] = "房屋内使用单独距离"
 L["HOUSE_ZOOM_DESC"] = "非战斗时在房屋室内使用独立的镜头距离。房屋编辑器打开期间，智能缩放始终暂停，不干扰编辑器镜头。需要开启战斗缩放或坐骑缩放。"
 L["HOUSE_ZOOM_FACTOR"] = "房屋内距离"
 L["HOUSE_ZOOM_FACTOR_DESC"] = "非战斗时房屋室内的镜头距离。"
+L["STATUS_STATE_CITY"] = "城市/旅店"
+L["CITY_HEADER"] = "城市与旅店"
+L["CITY_ZOOM"] = "城市和旅店中使用单独距离"
+L["CITY_ZOOM_DESC"] = "非战斗时在休息区域（主城和旅店）使用独立的镜头距离。室内距离和房屋距离在其适用处优先。需要开启战斗缩放或坐骑缩放。"
+L["CITY_ZOOM_FACTOR"] = "城市距离"
+L["CITY_ZOOM_FACTOR_DESC"] = "非战斗时城市和旅店中的镜头距离。"
 
 -- Native settings window
 L["UI_OVERVIEW"] = "概览"
