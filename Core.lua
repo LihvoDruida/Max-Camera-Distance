@@ -460,6 +460,15 @@ local function SetPlayerCombatEvent(inCombat)
     end
 end
 
+-- Profile per specialization / talent group (opt-in, per character).
+local function ApplySpecProfile()
+    local database = ns.Database
+    if not (database and database.ApplySpecProfile and database.db) then return end
+    local ok, switched = pcall(database.ApplySpecProfile, database)
+    if ok and switched and ns.Functions and ns.Functions.SendMessage then
+        ns.Functions:SendMessage(string.format(L["MSG_SPEC_PROFILE"] or "Profile: %s", switched))
+    end
+end
 eventHandlers.PLAYER_ENTERING_WORLD = function(event, isLogin, isReload)
     -- Seed the personal combat fallback (a /reload can happen mid-fight).
     if type(InCombatLockdown) == "function" then
@@ -471,6 +480,8 @@ eventHandlers.PLAYER_ENTERING_WORLD = function(event, isLogin, isReload)
 
     if isLogin or isReload then
         SafeCall(InitMinimapButton, "InitMinimapButton")
+        -- A spec changed on another device, or while the option was off here.
+        ApplySpecProfile()
     end
 
     -- Forever sequencing only: ActionCam is the base controller-camera layer
@@ -703,6 +714,9 @@ end
 eventHandlers.HOUSE_PLOT_ENTERED = OnHousingChanged
 eventHandlers.HOUSE_PLOT_EXITED = OnHousingChanged
 eventHandlers.HOUSE_EDITOR_MODE_CHANGED = OnHousingChanged
+
+eventHandlers.ACTIVE_PLAYER_SPECIALIZATION_CHANGED = ApplySpecProfile
+eventHandlers.ACTIVE_TALENT_GROUP_CHANGED = ApplySpecProfile
 
 -- Entering or leaving a city / inn (rested area).
 eventHandlers.PLAYER_UPDATE_RESTING = function(event)
