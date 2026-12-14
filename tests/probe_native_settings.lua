@@ -239,7 +239,8 @@ local commit = ui.confirm.callback; ui.confirm:Hide(); commit()
 assert(ns.Database.db.profile.maxZoomFactor == 31)
 ns.Database.db.profile.maxZoomFactor = 25
 assert(ns.Database.db.profiles["My test profile"].maxZoomFactor == 31, "copy aliases source data")
-local reset = { option = p.reset, info = { "profiles", "reset" }, name = "Reset", desc = "" }
+assert(p.reset == nil, "profiles page shows two reset buttons")
+local reset = { option = p.resetBtn, info = { "profiles", "resetBtn" }, name = "Reset", desc = "" }
 ui:Apply(reset); assert(ui.confirm:IsShown())
 commit = ui.confirm.callback; ui.confirm:Hide(); commit()
 assert(ns.Database.db.profile.maxZoomFactor == ns.Database:GetDefaultProfile().maxZoomFactor)
@@ -285,8 +286,15 @@ ui:Rebuild(false)
 for _, f in ipairs(ui.pools.range) do
     if f:IsShown() and f.row.option == wheelRow.option then wheelControl = f; break end
 end
+-- A plain wheel over a slider scrolls the page and never changes the value.
+_G.IsShiftKeyDown = function() return false end
+stub.Script(wheelControl.slider, "OnMouseWheel", 1)
+assert(math.abs(wheelRow.option.get(wheelRow.info) - wheelRow.option.min) < 0.0001,
+    "plain wheel over a slider changed its value")
+_G.IsShiftKeyDown = function() return true end
 stub.Script(wheelControl.slider, "OnMouseWheel", 1)
 stub.Script(wheelControl.slider, "OnMouseWheel", 1)
+_G.IsShiftKeyDown = nil
 assert(math.abs(wheelRow.option.get(wheelRow.info) - (wheelRow.option.min + 2 * step)) < 0.0001,
     "two immediate wheel ticks were lost or merged")
 local safeZoom = GetCameraZoom
@@ -456,6 +464,70 @@ for _, locale in ipairs({ "ukUA", "zhCN", "deDE", "frFR" }) do
     ui:SelectPage("overview")
     assert(ui.pageTitle:GetText() == ns.LocaleData[locale].UI_OVERVIEW)
 end
+-- Rebalanced navigation: categories, status dots, off notices, Overview links.
+local pages = ui:GetPages()
+assert(pages[1].key == "overview" and pages[1].category == nil, "overview must stay first and uncategorised")
+for i = 2, #pages do assert(pages[i].category, "page without navigation category: " .. pages[i].key) end
+local profile = ns.Database.db.profile
+local function pageEntry(key)
+    for _, entry in ipairs(ui:GetPages()) do if entry.key == key then return entry end end
+end
+local savedMount = profile.autoMountZoom
+profile.autoMountZoom = false
+assert(ui:PageEnabled(pageEntry("mountSettings")) == false, "status dot ignores the page switch")
+assert(ui:CollectRows("mountSettings", "")[1].option.mcdNotice, "switched-off page lacks a notice")
+profile.autoMountZoom = true
+assert(ui:PageEnabled(pageEntry("mountSettings")) == true)
+assert(not ui:CollectRows("mountSettings", "")[1].option.mcdNotice, "enabled page still shows the notice")
+assert(not ui:CollectRows("smartSettings", "")[1].option.mcdNotice, "partially independent page shows a notice")
+profile.autoMountZoom = savedMount
+local links = 0
+for _, row in ipairs(ui:CollectRows("overview", "")) do
+    if row.option.mcdPage then
+        links = links + 1
+        assert(ns.Config.options.args[row.option.mcdPage], "overview links a missing page")
+    end
+end
+assert(links >= 3, "overview sections lack page links")
+ui:Rebuild(true)
+
+-- Number fields save when focus leaves them; Esc restores the stored value.
+ui:SelectPage("generalSettings"); ui:Rebuild(true)
+local numberRow
+for _, f in ipairs(ui.pools.range or {}) do
+    if f:IsShown() and not f.row.disabled then numberRow = f; break end
+end
+assert(numberRow, "no editable slider on the general page")
+local option, info = numberRow.row.option, numberRow.row.info
+local target = option.get(info) == option.max and option.min or option.max
+numberRow.number:SetText(string.format("%g", target))
+stub.Script(numberRow.number, "OnEditFocusLost")
+assert(math.abs(option.get(info) - target) < 0.0001, "typed value lost when focus moved away")
+numberRow.number:SetText("abc")
+stub.Script(numberRow.number, "OnEscapePressed")
+assert(numberRow.number:GetText() == string.format("%g", target), "Esc does not restore the stored value")
+assert(math.abs(option.get(info) - target) < 0.0001, "Esc changed the stored value")
+
+-- A toggle's label is clickable.
+ui:SelectPage("mountSettings"); ui:Rebuild(true)
+local toggleRow
+for _, f in ipairs(ui.pools.toggle or {}) do
+    if f:IsShown() and not f.row.disabled then toggleRow = f; break end
+end
+assert(toggleRow and toggleRow.labelHit, "toggle has no label click target")
+local beforeToggle = toggleRow.row.option.get(toggleRow.row.info) and true or false
+stub.Script(toggleRow.labelHit, "OnClick")
+assert((toggleRow.row.option.get(toggleRow.row.info) and true or false) == not beforeToggle, "label click did not toggle")
+stub.Script(toggleRow.labelHit, "OnClick")
+
+-- Confirmation texts get exactly one question mark.
+ui:Confirm("Reset This Page", function() end)
+assert(ui.confirm.text:GetText():find("Reset This Page?\n", 1, true), "confirmation lacks its question mark")
+ui:Confirm("Really?", function() end)
+assert(not ui.confirm.text:GetText():find("??", 1, true), "confirmation doubles the question mark")
+ui.confirm.callback = nil; ui.confirm:Hide()
+ui:SelectPage("overview")
+
 local control = stub.CreateFrame("Button")
 ui.scroll.testTop, ui.scroll.testBottom = 100, 20
 control.testTop, control.testBottom = 110, 80

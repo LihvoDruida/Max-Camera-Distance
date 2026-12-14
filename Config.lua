@@ -1065,7 +1065,9 @@ function Config:SetupOptions()
                         desc = L["RESET_BUTTON_DESC"],
                         type = "execute",
                         func = function()
-                            ns.Database.db:ResetProfile()
+                            -- Same path as the profile manager: migrations and a
+                            -- defaults fallback when AceDB's reset is unavailable.
+                            if not ns.Database:ResetCurrentProfile() then return end
                             print("|cff0070deMCD:|r " .. (L["SETTINGS_RESET"] or "Settings reset."))
                             ApplyNow()
                         end,
