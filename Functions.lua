@@ -1610,6 +1610,11 @@ local function ApplyZoomTransition(targetYards, transitionTime, capYards)
     Functions:PerfCount("cameraAnimations")
     lastAutoAppliedZoomYards = targetYards
     lastAutoAppliedAt = (GetTime and GetTime() or 0)
+    -- Until this moment the camera is still travelling to targetYards on the
+    -- addon's behalf (LibCamera caps its speed at 50 yd/s).
+    local startZoom = Functions:ReadCameraZoom()
+    Functions._autoMoveEndsAt = lastAutoAppliedAt
+        + math.max(tonumber(transitionTime) or 0, startZoom and math_abs(startZoom - targetYards) / 50 or 0) + 0.15
 
     local targetFactor = capYards / CONVERSION_RATIO
     local currentFactor = SafeGetCVar("cameraDistanceMaxZoomFactor")
@@ -3465,6 +3470,14 @@ local function SaveCurrentZoomForState(state)
     end
     local currentZoom = Functions:ReadCameraZoom()
     if currentZoom == nil then return end
+    -- Leaving a state while the addon is still moving the camera into it
+    -- (dismounted, and combat starts half a second later) would remember a
+    -- point halfway along the move as the player's zoom. What the player
+    -- chose for that state is where the camera was going.
+    if state == currentZoomState and lastAutoAppliedZoomYards ~= nil and Functions._autoMoveEndsAt
+        and (GetTime and GetTime() or 0) < Functions._autoMoveEndsAt then
+        currentZoom = lastAutoAppliedZoomYards
+    end
     -- A camera still sitting on the distance the addon itself applied for this
     -- state is not the player's choice. Remembering it made the return ignore
     -- a Normal Distance (or any state distance) changed meanwhile, e.g. in
