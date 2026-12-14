@@ -3465,8 +3465,20 @@ local function SaveCurrentZoomForState(state)
     end
     local currentZoom = Functions:ReadCameraZoom()
     if currentZoom == nil then return end
+    -- A camera still sitting on the distance the addon itself applied for this
+    -- state is not the player's choice. Remembering it made the return ignore
+    -- a Normal Distance (or any state distance) changed meanwhile, e.g. in
+    -- combat or on a mount: the camera went back to the old value.
+    local autoTarget = Functions._stateAutoTarget[state]
+    if autoTarget and math_abs(currentZoom - autoTarget) <= 0.35 then
+        lastZoomByState[state] = nil
+        return
+    end
     lastZoomByState[state] = currentZoom
 end
+
+-- The configured distance each state was last driven to (not a restored zoom).
+Functions._stateAutoTarget = {}
 
 local function RememberStateSource(newState, oldState)
     if not newState then return end
@@ -3781,6 +3793,7 @@ function Functions:UpdateSmartZoomState(event)
     -- Any change invalidates old delayed timers
     stateToken = stateToken + 1
     currentZoomState = newState
+    Functions._stateAutoTarget[newState] = targetYards
 
     -- Record the player's combat rhythm across this transition. This has to
     -- happen before the delay is computed below, so the lull that just ended is
