@@ -605,6 +605,12 @@ L["INTERACTION_ZOOM"] = "Move Closer When Talking to NPCs"
 L["INTERACTION_ZOOM_DESC"] = "While a merchant, quest, bank, mail, auction or similar window is open, move the camera closer; when it closes, return to the previous zoom. Combat always wins. Needs Combat Zoom or Mount Zoom to be on."
 L["INTERACTION_ZOOM_FACTOR"] = "NPC Interaction Distance"
 L["INTERACTION_ZOOM_FACTOR_DESC"] = "Camera distance while an NPC window is open."
+L["STATUS_STATE_HOUSE"] = "House"
+L["HOUSE_HEADER"] = "Player Housing"
+L["HOUSE_ZOOM"] = "Use a Separate Distance Inside Your House"
+L["HOUSE_ZOOM_DESC"] = "Outside combat, use its own camera distance inside a house interior. While the house editor is open, Smart Zoom always pauses and leaves the editor's camera alone. Needs Combat Zoom or Mount Zoom to be on."
+L["HOUSE_ZOOM_FACTOR"] = "House Distance"
+L["HOUSE_ZOOM_FACTOR_DESC"] = "Camera distance inside a house interior outside combat."
 
 -- Native settings window
 L["UI_OVERVIEW"] = "Overview"
