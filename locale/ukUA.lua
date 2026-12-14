@@ -412,7 +412,7 @@ L["DEBUG_LEVEL_INFO"] = "Інформація"
 L["DEBUG_LEVEL_DEBUG"] = "Налагодження"
 
 -- Runtime diagnostics and slash commands
-L["CMD_USAGE"] = 'Використання: /mcd config | autozoom | automount | peek | status | perf [reset] | deps | fastzoom | slowzoom | reset | debug on | debug off'
+L["CMD_USAGE"] = 'Використання: /mcd config | autozoom | automount | peek | comfort | status | perf [reset] | deps | fastzoom | slowzoom | reset | debug on | debug off'
 L["STATUS_STATE_AFK"] = 'AFK'
 L["STATUS_STATE_DRAGONRACE_FIRST_PERSON"] = 'Перша особа у гонці'
 L["STATUS_STATE_NORMAL"] = 'Звичайний'
@@ -594,6 +594,13 @@ L["BINDING_OPEN_CAMERA_SETTINGS"] = "Відкрити налаштування �
 L["BINDING_PEEK"] = "Огляд на максимальній дистанції (утримувати)"
 L["BINDING_TOGGLE_COMBAT_ZOOM"] = "Перемкнути бойовий зум"
 L["BINDING_TOGGLE_MOUNT_ZOOM"] = "Перемкнути зум на маунті"
+L["COMFORT_APPLY"] = "Комфортний режим (заколисування)"
+L["COMFORT_APPLY_DESC"] = "Одна кнопка: зменшує неочікуваний рух камери, вимикає камеру з-за плеча й динамічний нахил, прибирає тряску камери та екрана, вимикає повноекранні ефекти скайрайдингу. Тряска й ефекти скайрайдингу лишаються налаштуваннями гри; «Повернути» відновлює попередні значення."
+L["COMFORT_RESTORE"] = "Повернути налаштування, що були до комфортного режиму"
+L["COMFORT_RESTORE_DESC"] = "Відновлює тряску, ефекти скайрайдингу та параметри камери, які були до застосування комфортного режиму."
+L["MSG_COMFORT_APPLIED"] = "Комфортний режим застосовано: змінено %d параметрів, пропущено %d (немає в цьому клієнті або заблоковано в бою)."
+L["MSG_COMFORT_RESTORED"] = "Налаштування, що були до комфортного режиму, відновлено."
+L["MSG_COMFORT_NOTHING"] = "Комфортний режим не застосовано; нічого відновлювати."
 L["STATUS_STATE_INDOOR"] = "У приміщенні"
 L["STATUS_RETURN_KIND_INDOOR"] = "Повернення після приміщення"
 L["MOUNT_ZOOM_ON_TAXI"] = "Дистанція маунта під час польоту на таксі"
