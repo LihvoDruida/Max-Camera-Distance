@@ -3950,9 +3950,38 @@ Functions.COMFORT_OPTIONS = {
     { key = "actionCamPitch", value = false },
 }
 
+-- CVars belong to the account, options to the profile: the CVar snapshot is
+-- kept account-wide so switching profile (by hand or per specialization)
+-- neither loses it nor overwrites it with the comfort values themselves.
+function Functions:GetComfortCVarStore(create)
+    local raw = _G.MaxCameraDistanceDB
+    if type(raw) ~= "table" then return nil end
+    if type(raw.global) ~= "table" then
+        if not create then return nil end
+        raw.global = {}
+    end
+    if type(raw.global.comfortCVars) ~= "table" and create then
+        raw.global.comfortCVars = {}
+    end
+    return raw.global.comfortCVars
+end
+
+-- Profiles saved before the split kept the CVars next to the options.
+function Functions:MigrateComfortSaved(db)
+    local saved = db and db.comfortSaved
+    if type(saved) ~= "table" or type(saved.cvars) ~= "table" then return end
+    local store = self:GetComfortCVarStore(true)
+    if store and next(store) == nil then
+        for name, value in pairs(saved.cvars) do store[name] = value end
+    end
+    saved.cvars = nil
+end
+
 function Functions:IsComfortModeApplied(db)
     db = db or DB()
-    return (db and type(db.comfortSaved) == "table") and true or false
+    if db and type(db.comfortSaved) == "table" then return true end
+    local store = self:GetComfortCVarStore(false)
+    return (store and next(store) ~= nil) and true or false
 end
 
 -- Returns applied, skipped (names the client lacks or refused, e.g. a secure
@@ -3960,16 +3989,18 @@ end
 function Functions:ApplyComfortMode()
     local db = DB()
     if not db then return 0, 0 end
-    local saved = type(db.comfortSaved) == "table" and db.comfortSaved or { cvars = {}, options = {} }
-    local firstApply = db.comfortSaved == nil
+    self:MigrateComfortSaved(db)
+    local saved = type(db.comfortSaved) == "table" and db.comfortSaved or { options = {} }
+    saved.options = type(saved.options) == "table" and saved.options or {}
+    local cvarStore = self:GetComfortCVarStore(true) or {}
     local applied, skipped = 0, 0
 
     for _, entry in ipairs(self.COMFORT_CVARS) do
         if Compat.HasCVar and Compat.HasCVar(entry.name) then
             local before = Compat.SafeGetCVar and Compat.SafeGetCVar(entry.name)
             if Compat.SafeSetCVar and Compat.SafeSetCVar(entry.name, entry.value) then
-                if firstApply or saved.cvars[entry.name] == nil then
-                    saved.cvars[entry.name] = before
+                if cvarStore[entry.name] == nil then
+                    cvarStore[entry.name] = before
                 end
                 applied = applied + 1
             else
@@ -3980,7 +4011,7 @@ function Functions:ApplyComfortMode()
 
     for _, entry in ipairs(self.COMFORT_OPTIONS) do
         if not entry.cvar or (Compat.HasCVar and Compat.HasCVar(entry.cvar)) then
-            if firstApply or saved.options[entry.key] == nil then
+            if saved.options[entry.key] == nil then
                 saved.options[entry.key] = db[entry.key] and true or false
             end
             db[entry.key] = entry.value
@@ -3996,14 +4027,23 @@ end
 
 function Functions:RestoreComfortMode()
     local db = DB()
-    local saved = db and db.comfortSaved
-    if type(saved) ~= "table" then return false end
+    if not db then return false end
+    self:MigrateComfortSaved(db)
+    local saved = db.comfortSaved
+    local cvarStore = self:GetComfortCVarStore(false)
+    local hasCVars = cvarStore and next(cvarStore) ~= nil
+    if type(saved) ~= "table" and not hasCVars then return false end
 
-    for name, value in pairs(saved.cvars or {}) do
-        if Compat.SafeSetCVar then Compat.SafeSetCVar(name, value) end
+    if hasCVars then
+        for name, value in pairs(cvarStore) do
+            if Compat.SafeSetCVar then Compat.SafeSetCVar(name, value) end
+        end
+        _G.MaxCameraDistanceDB.global.comfortCVars = nil
     end
-    for key, value in pairs(saved.options or {}) do
-        db[key] = value
+    if type(saved) == "table" then
+        for key, value in pairs(saved.options or {}) do
+            db[key] = value
+        end
     end
     db.comfortSaved = nil
     self:AdjustCamera(true)

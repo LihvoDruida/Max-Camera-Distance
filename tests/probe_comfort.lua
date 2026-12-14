@@ -59,7 +59,9 @@ assert(f:IsComfortModeApplied(), "comfort mode not reported active")
 
 -- 2. Applying twice must not overwrite the ORIGINAL saved values.
 f:ApplyComfortMode()
-assert(db.comfortSaved.cvars.ShakeStrengthCamera == "1", "second apply overwrote the saved shake value")
+local cvarStore = _G.MaxCameraDistanceDB.global.comfortCVars
+assert(cvarStore.ShakeStrengthCamera == "1", "second apply overwrote the saved shake value")
+assert(db.comfortSaved.cvars == nil, "CVar snapshot stored in the profile")
 assert(db.comfortSaved.options.actionCamPitch == true, "second apply overwrote the saved option")
 
 -- 3. Restore puts exactly the previous values back and clears the marker.
@@ -85,10 +87,37 @@ ns, f, db, cvars = load({
 })
 applied, skipped = f:ApplyComfortMode()
 assert(applied == 6 and skipped == 0, "missing CVars were counted (" .. applied .. "/" .. skipped .. ")")
-assert(db.comfortSaved.cvars.DisableAdvancedFlyingVelocityVFX == nil, "a missing CVar was saved for restore")
+assert(_G.MaxCameraDistanceDB.global.comfortCVars.DisableAdvancedFlyingVelocityVFX == nil, "a missing CVar was saved for restore")
 assert(f:RestoreComfortMode() and cvars:Number("ShakeStrengthCamera") == 1, "restore failed without skyriding CVars")
 
--- 6. Wired into the settings and the slash command.
+-- 6. Profile switch (by hand or per specialization) after applying: the
+--    account-wide CVars are restored from any profile, and applying again in
+--    the new profile does not save the comfort values as the "originals".
+ns, f, db, cvars = load({
+    cameraDistanceMaxZoomFactor = 2.6, cameraDistanceMax = 39,
+    cameraReduceUnexpectedMovement = 0, ShakeStrengthCamera = 1, ShakeStrengthUI = 1,
+})
+db.actionCamPitch = true
+f:ApplyComfortMode()
+local other = ns.Database:GetDefaultProfile()
+other.actionCamPitch = true
+ns.Database.db.profile = other
+assert(f:IsComfortModeApplied(), "comfort mode not seen from the other profile")
+f:ApplyComfortMode()
+assert(_G.MaxCameraDistanceDB.global.comfortCVars.ShakeStrengthCamera == "1", "second profile overwrote the original shake value")
+assert(f:RestoreComfortMode(), "restore from the other profile failed")
+assert(cvars:Number("ShakeStrengthCamera") == 1, "shake not restored from the other profile")
+assert(other.actionCamPitch == true, "other profile options not restored")
+assert(db.actionCamPitch == false and type(db.comfortSaved) == "table", "first profile options touched by another profile")
+ns.Database.db.profile = db
+assert(f:RestoreComfortMode() and db.actionCamPitch == true, "first profile options not restorable afterwards")
+assert(not f:IsComfortModeApplied(), "comfort mode still marked after both restores")
+-- An old profile that kept the CVars inside comfortSaved is migrated.
+db.comfortSaved = { cvars = { ShakeStrengthCamera = "0.5" }, options = { actionCamPitch = true } }
+cvars:Set("ShakeStrengthCamera", 0)
+assert(f:RestoreComfortMode() and cvars:Number("ShakeStrengthCamera") == 0.5, "legacy saved CVars were not restored")
+
+-- 7. Wired into the settings and the slash command.
 local config = assert(io.open("Config.lua")):read("*a")
 local functions = assert(io.open("Functions.lua")):read("*a")
 assert(config:find("comfortApply = {", 1, true) and config:find("comfortRestore = {", 1, true), "settings buttons missing")
