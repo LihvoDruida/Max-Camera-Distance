@@ -470,6 +470,7 @@ local function StateText(value)
     if value == "combat" then return L["STATUS_STATE_COMBAT"] or "Combat" end
     if value == "mount" then return L["STATUS_STATE_MOUNT"] or "Mount" end
     if value == "indoor" then return L["STATUS_STATE_INDOOR"] or "Indoors" end
+    if value == "interaction" then return L["STATUS_STATE_INTERACTION"] or "NPC Interaction" end
     if value == "normal" then return L["STATUS_STATE_NORMAL"] or "Normal" end
     if value == "manual" then return L["STATUS_STATE_MANUAL"] or "Manual" end
     return L["STATUS_STATE_NONE"] or "None"
@@ -1656,6 +1657,29 @@ function Config:SetupOptions()
                         set = function(_, val) SetOption("indoorReturnDelay", val) end,
                         order = 66.4,
                         disabled = function() return not GetOption("indoorZoom") end,
+                    },
+                    interactionHeader = { type = "header", name = L["INTERACTION_HEADER"] or "NPC Interaction", order = 67 },
+                    interactionZoom = {
+                        type = "toggle",
+                        name = L["INTERACTION_ZOOM"] or "Move Closer When Talking to NPCs",
+                        desc = L["INTERACTION_ZOOM_DESC"] or "While a merchant, quest, bank, mail, auction or similar window is open, move the camera closer; when it closes, return to the previous zoom. Combat always wins. Needs Combat Zoom or Mount Zoom to be on.",
+                        get = function() return GetOption("interactionZoom") end,
+                        set = function(_, val) SetOption("interactionZoom", val) end,
+                        order = 67.1,
+                        disabled = function() return not (GetOption("autoCombatZoom") or GetOption("autoMountZoom")) end,
+                        width = "full",
+                    },
+                    interactionZoomFactor = {
+                        type = "range",
+                        name = (L["INTERACTION_ZOOM_FACTOR"] or "NPC Interaction Distance") .. " (" .. L["UI_YARDS"] .. ")",
+                        desc = L["INTERACTION_ZOOM_FACTOR_DESC"] or "Camera distance while an NPC window is open.",
+                        min = 1.0,
+                        max = maxDistance,
+                        step = 1.0,
+                        get = function() return GetOption("interactionZoomFactor") end,
+                        set = function(_, val) SetOption("interactionZoomFactor", val) end,
+                        order = 67.2,
+                        disabled = function() return not GetOption("interactionZoom") end,
                     },
                     zoomRestoreSetting = {
                         type = "select",
