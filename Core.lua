@@ -153,6 +153,15 @@ local function ForceSmartUpdate()
     end
 end
 
+-- World changes re-read the situation now without acting like a settings
+-- change (no snap back to the preset, pending return delays keep running).
+local function WorldRefresh(event)
+    InvalidateRuntimeCaches()
+    if ns.Functions and ns.Functions.RefreshWorldState then
+        SafeCall(ns.Functions.RefreshWorldState, "RefreshWorldState", ns.Functions, event)
+    end
+end
+
 local function RequestShoulderRefresh()
     if ns.Functions and ns.Functions.RequestShoulderRefresh then
         SafeCall(ns.Functions.RequestShoulderRefresh, "RequestShoulderRefresh", ns.Functions)
@@ -660,8 +669,8 @@ eventHandlers.LOADING_SCREEN_DISABLED = function()
         SafeCall(ns.Functions.ScheduleStabilizedUpdate, "ScheduleStabilizedUpdate", ns.Functions, { 0, 0.10, 0.35, 0.75 }, true)
     end
 end
-eventHandlers.PLAYER_CONTROL_GAINED = ForceSmartUpdate
-eventHandlers.PLAYER_CONTROL_LOST = ForceSmartUpdate
+eventHandlers.PLAYER_CONTROL_GAINED = WorldRefresh
+eventHandlers.PLAYER_CONTROL_LOST = WorldRefresh
 -- The threat trigger used to be re-read only when some other event queued a
 -- camera pass. Threat does not touch the group cache.
 eventHandlers.UNIT_THREAT_SITUATION_UPDATE = function(event, unit)
@@ -691,9 +700,9 @@ eventHandlers.GROUP_ROSTER_UPDATE = RequestSmartUpdate
 -- GROUP_ROSTER_UPDATE); registering it only produced a swallowed error.
 -- RAID_ROSTER_UPDATE is still documented on all of them.
 eventHandlers.RAID_ROSTER_UPDATE = RequestSmartUpdate
-eventHandlers.ENCOUNTER_START = ForceSmartUpdate
-eventHandlers.ENCOUNTER_END = ForceSmartUpdate
-eventHandlers.ZONE_CHANGED_NEW_AREA = ForceSmartUpdate
+eventHandlers.ENCOUNTER_START = WorldRefresh
+eventHandlers.ENCOUNTER_END = WorldRefresh
+eventHandlers.ZONE_CHANGED_NEW_AREA = WorldRefresh
 -- Sub-zone changes are where indoor/outdoor usually flips. The Indoor Distance
 -- poller catches the rest; without that option these events do nothing.
 local function OnSubZoneChanged(event)
@@ -742,7 +751,7 @@ eventHandlers.PLAYER_INTERACTION_MANAGER_FRAME_HIDE = function(event, interactio
     end
 end
 eventHandlers.ZONE_CHANGED_INDOORS = OnSubZoneChanged
-eventHandlers.PLAYER_DIFFICULTY_CHANGED = ForceSmartUpdate
+eventHandlers.PLAYER_DIFFICULTY_CHANGED = WorldRefresh
 
 if USES_MODERN_API then
     eventHandlers.TRAIT_CONFIG_UPDATED = RequestSmartUpdate

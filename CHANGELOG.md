@@ -1,5 +1,21 @@
 # Unreleased
 
+- Auto-zoom fixes:
+  - Brushing a doorway (out and back in during the indoor return delay) no
+    longer saves the indoor distance as the normal zoom, which kept the camera
+    close after leaving the building.
+  - "Adaptive" zoom restore now really restores only when returning to the
+    state the camera came from (mount -> combat -> mount); it behaved like
+    "Always" and revived the zoom of an old, unrelated ride.
+  - Zone borders, boss pulls/kills, flight path control and difficulty changes
+    no longer act like a settings change: they stop snapping a zoom chosen by
+    the player back to the preset and no longer skip the combat return delay.
+    Loading screens and login still re-apply everything.
+  - A peek released while a return delay was running now finishes that return
+    instead of leaving the camera at the combat or mount distance.
+  - A delayed return whose situation changed without an event (back in a city's
+    rested area) is re-evaluated instead of being dropped.
+
 - Restore the pre-peek wheel distance after AFK, including when it exceeds the
   Smart Zoom target. Leave the housing editor camera alone on peek release.
 - Apply the new combat distance when switching activities with the same wheel limit.
