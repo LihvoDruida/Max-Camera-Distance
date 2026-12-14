@@ -10,7 +10,6 @@ local pcall = pcall
 local IsInInstance = IsInInstance
 local GetInstanceInfo = GetInstanceInfo
 local IsInRaid = Compat.IsInRaid or IsInRaid
-local IsInGroup = Compat.IsInGroup or IsInGroup
 local UnitIsPVP = UnitIsPVP
 local C_PvP = C_PvP
 local C_ChallengeMode = C_ChallengeMode
@@ -269,21 +268,18 @@ function Contexts:Resolve(db)
         return "worldpvp"
     end
 
-    -- Preserved from the previous behaviour: an outdoor raid group is how world
-    -- bosses present themselves, and that used to resolve to the raid context.
-    -- Changing it here would silently move world-boss users onto their open
-    -- world distance, so it stays.
     local function safeBool(fn)
         if type(fn) ~= "function" then return false end
         local ok, value = pcall(fn)
         return ok and IsTruthy(value)
     end
-    if safeBool(IsInRaid) then
+    -- Outdoors the group alone no longer picks the distance. "Dungeon" is
+    -- documented as the distance INSIDE dungeons, yet every open-world party
+    -- used it; "Raid" covers raids and world bosses, yet every outdoor raid
+    -- group (world quests, rares) used it without a boss. A world boss shows
+    -- up as an encounter in progress, which keeps the raid distance.
+    if safeBool(IsInRaid) and safeBool(_G.IsEncounterInProgress) then
         return "raid"
-    end
-
-    if safeBool(IsInGroup) then
-        return "dungeon"
     end
 
     return "world"

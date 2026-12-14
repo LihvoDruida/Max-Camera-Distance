@@ -146,10 +146,13 @@ local function RefreshAfkRelevantState()
     end
 end
 
-local function ForceSmartUpdate()
+-- `reason` nil = "manual_update": re-apply the target distance even when the
+-- state did not change. Only the first login pass does that; every other
+-- automatic pass is a "world_refresh" that keeps the player's own zoom.
+local function ForceSmartUpdate(reason)
     InvalidateRuntimeCaches()
     if ns.Functions and ns.Functions.AdjustCamera then
-        SafeCall(ns.Functions.AdjustCamera, "AdjustCamera", ns.Functions, true)
+        SafeCall(ns.Functions.AdjustCamera, "AdjustCamera", ns.Functions, true, reason)
     end
 end
 
@@ -191,7 +194,9 @@ local function InstallCameraViewHooks()
         end
 
         if ns.Functions and ns.Functions.ScheduleStabilizedUpdate then
-            SafeCall(ns.Functions.ScheduleStabilizedUpdate, "ScheduleStabilizedUpdate", ns.Functions, { 0, 0.10, 0.35, 0.75 }, true)
+            -- A view key moves the camera on purpose: re-read the situation,
+            -- do not drag the camera back to the state distance.
+            SafeCall(ns.Functions.ScheduleStabilizedUpdate, "ScheduleStabilizedUpdate", ns.Functions, { 0, 0.10, 0.35, 0.75 }, true, "world_refresh")
         elseif ns.Functions and ns.Functions.RequestUpdate then
             SafeCall(ns.Functions.RequestUpdate, "RequestUpdate", ns.Functions)
         end
@@ -220,12 +225,17 @@ local function ScheduleStartupCameraRefresh()
     -- Login/load can briefly report stale combat, mount, zone or CVar state.
     -- Re-apply Smart Zoom a few times so the final state settles to the
     -- correct Normal/Mount/Combat target instead of sometimes staying at max.
+    -- Only the first pass that finds the player ready applies the starting
+    -- distance; the later ones just re-read the situation, so scrolling the
+    -- wheel in the first seconds after login is no longer undone up to 8 times.
     local delays = { 0, 0.10, 0.35, 0.75, 1.50, 3.0, 6.0, 9.0 }
+    local applied = false
     for _, delay in ipairs(delays) do
         C_Timer.After(delay, function()
             if myToken ~= startupRefreshToken then return end
             if not IsPlayerReady() then return end
-            ForceSmartUpdate()
+            ForceSmartUpdate(applied and "world_refresh" or nil)
+            applied = true
         end)
     end
 end
@@ -510,13 +520,14 @@ eventHandlers.PLAYER_ENTERING_WORLD = function(event, isLogin, isReload)
     if isLogin or isReload then
         ScheduleStartupCameraRefresh()
     else
+        -- Zoning keeps the client's zoom; only a changed situation moves it.
         if C_Timer and C_Timer.After then
             C_Timer.After(0, function()
                 if not IsPlayerReady() then return end
-                ForceSmartUpdate()
+                ForceSmartUpdate("world_refresh")
             end)
         else
-            ForceSmartUpdate()
+            ForceSmartUpdate("world_refresh")
         end
     end
 
@@ -666,7 +677,7 @@ eventHandlers.LOADING_SCREEN_DISABLED = function()
     InvalidateMountCache()
     RequestShoulderRefresh()
     if ns.Functions and ns.Functions.ScheduleStabilizedUpdate then
-        SafeCall(ns.Functions.ScheduleStabilizedUpdate, "ScheduleStabilizedUpdate", ns.Functions, { 0, 0.10, 0.35, 0.75 }, true)
+        SafeCall(ns.Functions.ScheduleStabilizedUpdate, "ScheduleStabilizedUpdate", ns.Functions, { 0, 0.10, 0.35, 0.75 }, true, "world_refresh")
     end
 end
 eventHandlers.PLAYER_CONTROL_GAINED = WorldRefresh

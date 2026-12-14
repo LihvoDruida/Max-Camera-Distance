@@ -63,8 +63,8 @@ Retail PTR 12.2.0 «Eclipse» / 120200 (відкриття PTR — 3 грудн�
 регіональні хотфікси не блокують камеру. Forever на дату перевірки має
 build 71139 при Interface 16001.
 
-Автоматичні перевірки виконуються на Lua 5.1; запуск у реальних ігрових клієнтах
-не проводився. Матриця, джерела та обмеження — у `COMPATIBILITY_UA.md`.
+Автоматичні перевірки виконуються на Lua 5.1 у симуляторі клієнта
+(`diagnostics/`); запуск у реальних ігрових клієнтах не проводився.
 
 ## Команди
 
@@ -86,8 +86,11 @@ build 71139 при Interface 16001.
 
 ## Перевірки вихідного коду
 
-Потрібні Python 3 і Lua 5.1 (`lua5.1`, `luac5.1`). Запуск: `bash check_all.sh`.
-Тести та інструменти не завантажуються грою і не додають навантаження під час гри.
+Потрібен Lua 5.1 (`lua5.1`). Запуск: `lua5.1 diagnostics/run.lua [retail era tbc titan mists forever]`.
+Симулятор моделює камеру, колесо миші, ліміт дистанції, таймери та стан світу
+(бій, маунт, група, приміщення, AFK...) і перевіряє правила автозуму та
+конфлікти налаштувань. Деталі — у `diagnostics/REPORT_UA.md`.
+Папка `diagnostics/` не входить у релізний ZIP і не завантажується грою.
 
 Для GitHub завантажуйте весь вихідний комплект, включно з `libs/`,
 `libs/_manifest.xml` і `.github/workflows/package.yml`. Приватна бібліотека `LibCamera` зберігається
@@ -219,11 +222,8 @@ Mythic+ залишається Retail-only; сценарії доступні в
 Власна `LibCamera` залишається в `libs/LibCamera/`.
 
 ```bash
-python3 tools/verify_manifest.py --allow-missing-externals  # source checkout
-bash check_all.sh                                              # source checks
-# Після пакування -- жорстко перевіряється вся папка libs/:
-python3 tools/verify_manifest.py --root .release/Max_Camera_Distance
-MCD_PACKAGED_ROOT="$PWD/.release/Max_Camera_Distance" bash check_all.sh
+python3 tools/generate_tocs.py --check   # TOC і ClientSupport.lua актуальні
+lua5.1 diagnostics/run.lua               # діагностика автозуму
 ```
 
 ### AFK: відстань камери

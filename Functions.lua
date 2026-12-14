@@ -1669,10 +1669,14 @@ end
 -- =====================================================================
 -- 9) EVENT THROTTLING
 -- =====================================================================
-function Functions:ScheduleStabilizedUpdate(delays, forceNow)
+-- `reason` (optional) is forwarded to AdjustCamera. Without one a forced pass
+-- is a "manual_update" that re-applies the target distance even when nothing
+-- changed; "world_refresh" re-evaluates the situation and moves the camera
+-- only when the state or its target changed.
+function Functions:ScheduleStabilizedUpdate(delays, forceNow, reason)
     if not C_Timer or not C_Timer.After then
         if forceNow then
-            self:AdjustCamera(true)
+            self:AdjustCamera(true, reason)
         else
             self:RequestUpdate()
         end
@@ -1687,7 +1691,7 @@ function Functions:ScheduleStabilizedUpdate(delays, forceNow)
         C_Timer.After(delay, function()
             if myToken ~= refreshBurstToken then return end
             if forceNow then
-                Functions:AdjustCamera(true)
+                Functions:AdjustCamera(true, reason)
             else
                 Functions:RequestUpdate()
             end
@@ -1769,6 +1773,19 @@ function Functions:SetPlayerCombatEvent(inCombat)
     self._playerCombatEvent = inCombat and true or false
 end
 
+-- A group member fighting somewhere else in the zone is not the player's
+-- fight. Outside instances a member the client reports as out of range
+-- (UnitInRange: inRange=false with the range actually checked) is ignored.
+-- Unknown, secret or missing range data keeps the member, as before.
+function Functions.IsMemberOutOfRange(unit)
+    local unitInRange = _G.UnitInRange
+    if type(unitInRange) ~= "function" then return false end
+    local ok, inRange, checked = pcall(unitInRange, unit)
+    if not ok or Compat.IsSecret(inRange) or Compat.IsSecret(checked) then return false end
+    if checked == nil then return inRange == false end
+    return (checked and not inRange) and true or false
+end
+
 function Functions:IsGroupCombatDataIncomplete()
     return runtimeCache.groupCombatIncomplete and true or false
 end
@@ -1799,6 +1816,8 @@ function Functions:IsGroupInCombat()
     local readable = 0
     local reads = 0
     local ReadTriState = Functions.ReadTriState
+    local filterRange = memberCount > 0 and not SafeIsInInstance()
+    local IsMemberOutOfRange = Functions.IsMemberOutOfRange
 
     -- Roster counts already define which raid/party unit tokens can exist, so
     -- UnitExists() was pure duplicate work. Prebuilt unit-token arrays also avoid
@@ -1816,7 +1835,7 @@ function Functions:IsGroupInCombat()
             local isSelf = ReadTriState(UnitIsUnit, unit, "player")
             if isSelf == nil then
                 incomplete = true
-            elseif not isSelf then
+            elseif not isSelf and not (filterRange and IsMemberOutOfRange(unit)) then
                 reads = reads + 1
                 local fighting = ReadTriState(UnitAffectingCombat, unit)
                 if fighting then return true end
@@ -1828,10 +1847,13 @@ function Functions:IsGroupInCombat()
 
     local function ScanParty(count)
         for i = 1, count do
-            reads = reads + 1
-            local fighting = ReadTriState(UnitAffectingCombat, PARTY_UNITS[i])
-            if fighting then return true end
-            if fighting == nil then incomplete = true else readable = readable + 1 end
+            local unit = PARTY_UNITS[i]
+            if not (filterRange and IsMemberOutOfRange(unit)) then
+                reads = reads + 1
+                local fighting = ReadTriState(UnitAffectingCombat, unit)
+                if fighting then return true end
+                if fighting == nil then incomplete = true else readable = readable + 1 end
+            end
         end
         return false
     end
@@ -1929,6 +1951,9 @@ function Functions:OnGroupUnitFlags(unit)
     local isSelf = IsTruthySafe(SafeValueCall(UnitIsUnit, unit, "player"))
     if isSelf then return false end
     local fighting = IsTruthySafe(SafeValueCall(UnitAffectingCombat, unit))
+    if fighting and not SafeIsInInstance() and Functions.IsMemberOutOfRange(unit) then
+        fighting = false
+    end
     if fighting == watch.last then
         -- Already in group combat and this member fights, or nobody fought
         -- and this member still does not: nothing can have changed.
@@ -2347,7 +2372,11 @@ local function ResolveZoomTarget(db, includeDiagnostics)
         targetYards = NormalizeTargetYards(db.indoorZoomFactor or 12)
         targetSourceType = "manual"
         targetPresetId = "manual"
-    elseif db.autoCombatZoom then
+    elseif db.autoCombatZoom or db.autoMountZoom then
+        -- "The distance the camera returns to when you are neither in combat
+        -- nor mounted" - with Mount Zoom alone too. It used to fall back to
+        -- the Max Distance there, so every dismount, reload and loading
+        -- screen zoomed the camera all the way out.
         targetDistanceKey = "minZoomFactor"
         targetYards, targetSourceType, targetPresetId = GetDistanceValue(db, targetDistanceKey)
         targetYards = targetYards or db.minZoomFactor or 15
@@ -2375,8 +2404,8 @@ local function BuildStatusSnapshot(db)
 
     local controllerSnapshot = CameraStateController and CameraStateController.GetSnapshot and CameraStateController:GetSnapshot() or nil
 
-    -- Membership and place, kept apart from the distance preset: a party
-    -- questing outdoors uses the dungeon preset but is not in a dungeon.
+    -- Membership and place, reported apart from the activity: a raid group
+    -- outdoors uses the open-world distance unless a world boss is engaged.
     local groupType, groupSize = "solo", 1
     if SafeBoolCall(IsInRaid) then
         groupType, groupSize = "raid", tonumber(SafeValueCall(GetNumGroupMembers)) or 0
@@ -3482,7 +3511,10 @@ local function GetRestoreZoomTarget(db, oldState, newState, targetYards)
     -- (mount -> combat -> mount), not to any earlier visit of that state.
     -- RememberStateSource has already run for this change, so the old state's
     -- own source is what tells where the camera came from.
-    if lastStateSource[oldState] ~= newState then
+    -- A chain of temporary states (normal -> mount -> combat -> normal,
+    -- normal -> mount -> NPC window -> normal) also returns to where it
+    -- started: that calm zoom is the most recent one, not an old ride.
+    if lastStateSource[oldState] ~= newState and Functions._chainOrigin ~= newState then
         return nil
     end
 
@@ -3525,6 +3557,13 @@ local function HasStateManualOverride(state, targetYards, transitionTime, db)
     return stateManualOverride[state]
 end
 
+function Functions:GetPresetDistanceKey(presetKey)
+    for distanceKey, boundPresetKey in pairs(DISTANCE_PRESET_BINDINGS) do
+        if boundPresetKey == presetKey then return distanceKey end
+    end
+    return nil
+end
+
 function Functions:ShouldApplyOptionImmediately(key)
     local db = DB()
     if not db then return true end
@@ -3561,18 +3600,15 @@ function Functions:ShouldApplyOptionImmediately(key)
         return not Functions:SmartZoomOwnsCap(db) and GetDistancePresetId(db, key) == "manual"
     elseif key == "cameraIndirectOffset" then
         return true
-    elseif DISTANCE_PRESET_BINDINGS[key] then
-        local distanceKey = nil
-        for boundDistanceKey, presetKey in pairs(DISTANCE_PRESET_BINDINGS) do
-            if presetKey == key then
-                distanceKey = boundDistanceKey
-                break
-            end
-        end
+    elseif Functions:GetPresetDistanceKey(key) then
+        -- `key` is a PRESET key here (DISTANCE_PRESET_BINDINGS is keyed by
+        -- the distance key, so the old lookup never matched and every preset
+        -- change re-applied the camera, whatever state it belonged to).
+        local distanceKey = Functions:GetPresetDistanceKey(key)
         if distanceKey == "maxZoomFactor" then
             return not Functions:SmartZoomOwnsCap(db)
         elseif distanceKey == "minZoomFactor" then
-            return state == ZOOM_STATE_NONE and db.autoCombatZoom
+            return state == ZOOM_STATE_NONE and (db.autoCombatZoom or db.autoMountZoom) and true or false
         elseif distanceKey == "mountZoomFactor" then
             return state == ZOOM_STATE_MOUNT
         elseif COMBAT_CONTEXT_BY_DISTANCE_KEY[distanceKey] then
@@ -3582,6 +3618,29 @@ function Functions:ShouldApplyOptionImmediately(key)
     end
 
     return true
+end
+
+-- Settings that define a distance (or its preset) re-apply the target at once
+-- ("manual_update"). Every other setting only re-evaluates the situation
+-- ("option_changed"): the camera moves when the state or its target changed,
+-- never just because a checkbox elsewhere was clicked.
+-- Max Distance and its preset are not listed: under Smart Zoom they only move
+-- the wheel limit (a drifted cap is repaired by any pass), and Manual mode
+-- applies the cap on every pass anyway.
+Functions.FORCE_APPLY_KEYS = {
+    minZoomFactor = true, mountZoomFactor = true,
+    indoorZoomFactor = true, interactionZoomFactor = true, houseZoomFactor = true,
+    cityZoomFactor = true,
+}
+function Functions:GetOptionApplyReason(key)
+    if self.FORCE_APPLY_KEYS[key] or COMBAT_CONTEXT_BY_DISTANCE_KEY[key] then
+        return "manual_update"
+    end
+    local distanceKey = self:GetPresetDistanceKey(key)
+    if distanceKey and distanceKey ~= "maxZoomFactor" then
+        return "manual_update"
+    end
+    return "option_changed"
 end
 
 -- The maximum-distance cap Smart Zoom applies for a state. By default Smart
@@ -3656,6 +3715,10 @@ function Functions:UpdateSmartZoomState(event)
             SaveCurrentZoomForState(previousState)
         end
         RememberStateSource(newState, previousState)
+        -- The calm state a chain of temporary states started from.
+        if Functions.IsCalmState(previousState) and not Functions.IsCalmState(newState) then
+            Functions._chainOrigin = previousState
+        end
 
         if newState == ZOOM_STATE_MOUNT or newState == ZOOM_STATE_COMBAT then
             ClearStateManualOverride(newState)
@@ -3673,6 +3736,9 @@ function Functions:UpdateSmartZoomState(event)
         if restoredTarget ~= nil then
             appliedTargetYards = restoredTarget
         end
+    end
+    if stateChanged and Functions.IsCalmState(newState) then
+        Functions._chainOrigin = nil
     end
 
     -- The delayed cap reduction belongs to the current animation. A queued
@@ -3713,8 +3779,14 @@ function Functions:UpdateSmartZoomState(event)
         NotifyConfigChanged(newState, targetYards)
         return
     end
-    if stateSame and not changedActivity and capAligned and event ~= "manual_update"
+    if stateSame and not changedActivity and event ~= "manual_update"
         and not (afkCamera.exiting and afkCamera.changedZoom) then
+        -- Routine passes (world events, settings that do not change this
+        -- state's distance) only repair a drifted cap. Animating to the
+        -- target here threw away the player's own wheel zoom every time.
+        if not capAligned then
+            ApplyZoomCap(capYards)
+        end
         NotifyConfigChanged(newState, targetYards)
         return
     end
@@ -4714,8 +4786,10 @@ function Functions:OnCVarUpdate(_, cvarName, value)
             UpdateCVar("cameraView", normalizedView)
         end
         -- Saved camera views can override zoom, yaw, pitch and other camera CVars
-        -- during login / view restore. Re-apply the full addon state, not just zoom.
-        Functions:ScheduleStabilizedUpdate({ 0, 0.15, 0.75, 1.5 }, true)
+        -- during login / view restore. Re-read the situation and re-apply the
+        -- cap and managed CVars, but do not pull the camera back to the state
+        -- distance: the player just chose a view on purpose.
+        Functions:ScheduleStabilizedUpdate({ 0, 0.15, 0.75, 1.5 }, true, "world_refresh")
         return
     end
 
