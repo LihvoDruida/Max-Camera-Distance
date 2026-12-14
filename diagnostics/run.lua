@@ -163,6 +163,33 @@ scenario("mount cycle", function(flavor)
     check("wheel while mounted is kept", near(sim:Zoom(), math.min(35, sim.maxYards)), "zoom=" .. fmt(sim:Zoom()))
 end)
 
+-- Flight paths: UnitOnTaxi can flip a moment after PLAYER_CONTROL_LOST /
+-- PLAYER_CONTROL_GAINED, with no event of its own.
+scenario("flight path", function(flavor)
+    for _, lag in ipairs({ 0, 0.5 }) do
+        local sim = NewSim(flavor, { mountZoomOnTaxi = true, zoomRestoreSetting = "never" })
+        sim.Fire("PLAYER_CONTROL_LOST"); sim:Advance(lag)
+        sim.world.taxi = true; sim:Advance(2)
+        check("taxi (lag " .. lag .. ") -> mount distance 30", near(sim:Zoom(), 30) and sim:State() == "mount",
+            "zoom=" .. fmt(sim:Zoom()) .. " state=" .. tostring(sim:State()))
+        sim:Advance(20)
+        sim.Fire("PLAYER_CONTROL_GAINED"); sim:Advance(lag)
+        sim.world.taxi = false; sim:Advance(2)
+        check("landing (lag " .. lag .. ") -> normal 15", near(sim:Zoom(), 15) and sim:State() == "normal",
+            "zoom=" .. fmt(sim:Zoom()) .. " state=" .. tostring(sim:State()))
+        Change(sim, "mounted", true, "PLAYER_MOUNT_DISPLAY_CHANGED"); sim:Advance(2)
+        check("mount after landing (lag " .. lag .. ") -> 30", near(sim:Zoom(), 30) and sim:State() == "mount",
+            "zoom=" .. fmt(sim:Zoom()) .. " state=" .. tostring(sim:State()))
+        Change(sim, "mounted", false, "PLAYER_MOUNT_DISPLAY_CHANGED"); sim:Advance(2)
+        check("dismount after landing (lag " .. lag .. ") -> 15", near(sim:Zoom(), 15),
+            "zoom=" .. fmt(sim:Zoom()))
+    end
+    -- Option off: the ride is ignored and nothing is polled for it.
+    local sim = NewSim(flavor, { mountZoomOnTaxi = false, zoomRestoreSetting = "never" })
+    sim.Fire("PLAYER_CONTROL_LOST"); sim.world.taxi = true; sim:Advance(2)
+    check("taxi option off keeps 15", near(sim:Zoom(), 15), "zoom=" .. fmt(sim:Zoom()))
+end)
+
 -- 4. Combat cycle, return delay, flicker.
 scenario("combat cycle", function(flavor)
     local sim = NewSim(flavor)

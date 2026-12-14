@@ -3907,7 +3907,9 @@ end
 -- =====================================================================
 -- The client fires no event when IsIndoors() flips (ZONE_CHANGED_INDOORS only
 -- covers named sub-zones), so a small poller compares it while the feature is
--- on. It is hidden - and costs nothing - whenever Indoor Distance is off.
+-- on. It is hidden - and costs nothing - whenever no watched option is on
+-- (Indoor Distance, the house distance, Mount Distance on flight paths or in
+-- vehicles).
 Functions.INDOOR_POLL_SECONDS = 0.25
 
 -- The house interior is watched the same way: C_Housing.IsInsideHouse has no
@@ -3918,7 +3920,14 @@ function Functions:GetPlaceKey(db)
     if db and db.houseZoom and type(_G.C_Housing) == "table" then
         house = SafeBoolCall(C_Housing.IsInsideHouse)
     end
-    return (indoors and "i" or "-") .. (house and "h" or "-")
+    -- Flight paths too: PLAYER_CONTROL_LOST/GAINED fire around the taxi
+    -- ride, but UnitOnTaxi can flip a moment after them, with no event of its
+    -- own. Read only at the event, the ride was missed (no mount distance in
+    -- flight) or outlived the landing (stuck at the mount distance, so
+    -- mounting afterwards changed nothing). Vehicles get the same guard.
+    local taxi = db and db.autoMountZoom and db.mountZoomOnTaxi and SafeBoolCall(UnitOnTaxi, "player") or false
+    local vehicle = db and db.autoMountZoom and db.mountZoomInVehicle and SafeBoolCall(_G.UnitInVehicle, "player") or false
+    return (indoors and "i" or "-") .. (house and "h" or "-") .. (taxi and "t" or "-") .. (vehicle and "v" or "-")
 end
 
 function Functions:RefreshIndoorWatch(db)
@@ -3926,7 +3935,8 @@ function Functions:RefreshIndoorWatch(db)
     local smart = db and (db.autoCombatZoom or db.autoMountZoom)
     local wantIndoor = db and db.indoorZoom and type(_G.IsIndoors) == "function"
     local wantHouse = db and db.houseZoom and self:SupportsHousing()
-    local wanted = smart and (wantIndoor or wantHouse) and true or false
+    local wantTravel = db and db.autoMountZoom and (db.mountZoomOnTaxi or db.mountZoomInVehicle)
+    local wanted = smart and (wantIndoor or wantHouse or wantTravel) and true or false
     local watch = self._indoorWatch
     if not wanted then
         if watch then watch:Hide() end
