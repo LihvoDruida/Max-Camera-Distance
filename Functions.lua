@@ -2893,7 +2893,10 @@ if safeExitFrame.SetPropagateKeyboardInput then
     safeExitFrame:SetPropagateKeyboardInput(true)
 end
 safeExitFrame:SetScript("OnKeyDown", function(self, key)
-    if self.SetPropagateKeyboardInput then
+    -- SetPropagateKeyboardInput is restricted during combat lockdown on current
+    -- clients (ADDON_ACTION_BLOCKED). The frame keeps propagating there; AFK
+    -- mode is left before lockdown starts anyway.
+    if self.SetPropagateKeyboardInput and not (InCombatLockdown and InCombatLockdown()) then
         self:SetPropagateKeyboardInput(key ~= "ESCAPE")
     end
     if key == "ESCAPE" then
