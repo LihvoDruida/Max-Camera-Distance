@@ -6,7 +6,6 @@ local Compat = ns.Compat or {}
 
 local type = type
 local pcall = pcall
-local ipairs = ipairs
 
 local IsInInstance = IsInInstance
 local GetInstanceInfo = GetInstanceInfo
