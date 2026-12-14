@@ -3852,6 +3852,9 @@ function Functions:UpdateSmartZoomState(event)
         end
 
         local myToken = stateToken
+        -- A wheel notch from the player after this point means they took the
+        -- camera while the return was waiting.
+        local scheduledAt = GetTime and GetTime() or 0
 
         if delay <= 0 then
             pendingReturnInfo = nil
@@ -3888,6 +3891,19 @@ function Functions:UpdateSmartZoomState(event)
                 return
             end
             capYards = Functions:GetSmartZoomCapYards(liveDb, targetYards)
+
+            -- The player zoomed with the wheel while the return was waiting:
+            -- they took the camera, so only the cap follows the new state.
+            -- ("Limit Max Distance" makes the cap part of the state: it still moves.)
+            local liveZoom = Functions:ReadCameraZoom()
+            if liveDb.respectManualStateZoom ~= false and not Functions:SmartZoomOwnsCap(liveDb)
+                and (Functions._lastPlayerZoomAt or 0) > scheduledAt and liveZoom then
+                lastAutoAppliedZoomYards = nil
+                ApplyZoomCap(math.max(capYards, liveZoom))
+                Functions:logMessage("info", "Smart Zoom: return skipped, the player zoomed during the delay")
+                NotifyConfigChanged()
+                return
+            end
 
             ApplyZoomTransition(appliedTargetYards, transitionTime, capYards)
             Functions:logMessage("info", string.format(L["SMART_ZOOM_MSG"] or "Smart Zoom: state=%s, target=%.1f yards", newState, appliedTargetYards))
@@ -4179,6 +4195,26 @@ function Functions:ClearInteractions()
     for key in pairs(self._interactionOpen) do self._interactionOpen[key] = nil end
     self:RequestUpdate("combat-only")
     return true
+end
+
+-- =====================================================================
+-- PLAYER ZOOM INPUT
+-- =====================================================================
+-- Wheel notches reach CameraZoomIn/Out from the key bindings without a second
+-- argument; LibCamera's steps pass `true` (see ReactiveZoom's
+-- IsProgrammaticZoom). A post-hook only observes, it never changes the call.
+Functions._lastPlayerZoomAt = 0
+function Functions:NotePlayerZoom()
+    self._lastPlayerZoomAt = GetTime and GetTime() or 0
+end
+if type(hooksecurefunc) == "function" then
+    for _, name in ipairs({ "CameraZoomIn", "CameraZoomOut" }) do
+        if type(_G[name]) == "function" then
+            hooksecurefunc(name, function(_, marker)
+                if marker ~= true then Functions:NotePlayerZoom() end
+            end)
+        end
+    end
 end
 
 -- =====================================================================
