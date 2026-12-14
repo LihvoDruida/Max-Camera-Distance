@@ -230,8 +230,10 @@ local ZOOM_STATE_NONE = ZOOM_STATE_NORMAL
 -- the normal return delays. Stored as fields: this chunk is at the local limit.
 Functions.ZOOM_STATE_INDOOR = "indoor"
 Functions.ZOOM_STATE_INTERACTION = "interaction"
+Functions.ZOOM_STATE_HOUSE = "house"
 function Functions.IsCalmState(state)
     return state == ZOOM_STATE_NORMAL or state == Functions.ZOOM_STATE_INDOOR
+        or state == Functions.ZOOM_STATE_HOUSE
 end
 
 local currentZoomState = (CameraStateController and CameraStateController.GetState and CameraStateController:GetState()) or ZOOM_STATE_NORMAL
@@ -727,6 +729,7 @@ local function SanitizeRuntimeProfile(db)
     db.indoorZoomFactor = ClampNumber(db.indoorZoomFactor, 1, maxYards) or 12
     db.indoorReturnDelay = ClampNumber(db.indoorReturnDelay, 0, 10) or 1.5
     db.interactionZoomFactor = ClampNumber(db.interactionZoomFactor, 1, maxYards) or 8
+    db.houseZoomFactor = ClampNumber(db.houseZoomFactor, 1, maxYards) or 10
     db.cameraIndirectOffset = ClampNumber(db.cameraIndirectOffset, 0, 10) or GetIndirectOffsetDefault()
     if IS_FOREVER then
         local envDefaults = defaults and defaults.FOREVER_ENVIRONMENT
@@ -2082,6 +2085,13 @@ local LAZY_SIGNALS = {
     isIndoors = function()
         return SafeBoolCall(_G.IsIndoors)
     end,
+    -- Player housing (Retail 12.x): inside a house interior.
+    houseZoomActive = function(db)
+        if not (db and db.houseZoom) then return false end
+        local housing = _G.C_Housing
+        if type(housing) ~= "table" then return false end
+        return SafeBoolCall(housing.IsInsideHouse)
+    end,
     indoorZoomActive = function(db, s)
         if not (db and db.indoorZoom) or not s.isIndoors then return false end
         if db.indoorZoomInInstances then return true end
@@ -2254,6 +2264,8 @@ local function ResolveZoomTarget(db, includeDiagnostics)
         state = ZOOM_STATE_MOUNT
     elseif db and not db.autoCombatZoom and not db.autoMountZoom then
         state = ZOOM_STATE_MANUAL
+    elseif db and signals.houseZoomActive then
+        state = Functions.ZOOM_STATE_HOUSE
     elseif db and signals.indoorZoomActive then
         state = Functions.ZOOM_STATE_INDOOR
     end
@@ -2296,6 +2308,11 @@ local function ResolveZoomTarget(db, includeDiagnostics)
     elseif state == Functions.ZOOM_STATE_INTERACTION then
         targetDistanceKey = "interactionZoomFactor"
         targetYards = NormalizeTargetYards(db.interactionZoomFactor or 8)
+        targetSourceType = "manual"
+        targetPresetId = "manual"
+    elseif state == Functions.ZOOM_STATE_HOUSE then
+        targetDistanceKey = "houseZoomFactor"
+        targetYards = NormalizeTargetYards(db.houseZoomFactor or 10)
         targetSourceType = "manual"
         targetPresetId = "manual"
     elseif state == Functions.ZOOM_STATE_INDOOR then
@@ -3465,7 +3482,9 @@ function Functions:ShouldApplyOptionImmediately(key)
 
     local state, combatContext = GetCurrentZoomContext(db)
 
-    if key == "interactionZoomFactor" then
+    if key == "houseZoomFactor" then
+        return state == Functions.ZOOM_STATE_HOUSE
+    elseif key == "interactionZoomFactor" then
         return state == Functions.ZOOM_STATE_INTERACTION
     elseif key == "indoorZoomFactor" then
         return state == Functions.ZOOM_STATE_INDOOR
@@ -3534,7 +3553,7 @@ function Functions:UpdateSmartZoomState(event)
     -- AFK zoom has its own distance and entry snapshot. Queued world/combat
     -- updates must not replace that target or overwrite normal-state history.
     -- A held peek owns the camera the same way until the key is released.
-    if afkActive or Functions._peek then return end
+    if afkActive or Functions._peek or Functions:IsHouseEditorActive() then return end
     local db = DB()
     Functions:RefreshIndoorWatch(db)
     if not db then return end
@@ -3766,6 +3785,23 @@ function Functions:RefreshIndoorWatch(db)
         watch.elapsed = 0
         watch:Show()
     end
+end
+
+-- =====================================================================
+-- PLAYER HOUSING
+-- =====================================================================
+-- The house editor drives its own camera. Smart Zoom stays out of it entirely
+-- - a queued update could otherwise move the camera or, with "Limit Max
+-- Distance" on, cap the editor's zoom - and catches up once the editor closes.
+function Functions:SupportsHousing()
+    local housing = _G.C_Housing
+    return type(housing) == "table" and type(housing.IsInsideHouse) == "function"
+end
+
+function Functions:IsHouseEditorActive()
+    local editor = _G.C_HouseEditor
+    if type(editor) ~= "table" then return false end
+    return SafeBoolCall(editor.IsHouseEditorActive)
 end
 
 -- =====================================================================
@@ -4189,8 +4225,8 @@ function Functions:AdjustCamera(forceNow)
     Functions:UpdateActionCam()
     Functions:RefreshIndoorWatch(db)
 
-    if Functions._peek then
-        -- The held peek owns zoom and cap; managed CVars still apply.
+    if Functions._peek or Functions:IsHouseEditorActive() then
+        -- The held peek / the house editor own zoom and cap; managed CVars still apply.
         Functions:ApplyManagedCVars()
         return
     end
