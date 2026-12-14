@@ -598,6 +598,13 @@ L["INDOOR_ZOOM_IN_INSTANCES"] = "Also Inside Dungeons and Raids"
 L["INDOOR_ZOOM_IN_INSTANCES_DESC"] = "Off: only the open world uses the indoor distance. On: indoor parts of instances use it too, between pulls."
 L["INDOOR_RETURN_DELAY"] = "Indoor Return Delay"
 L["INDOOR_RETURN_DELAY_DESC"] = "Delay before returning to Normal after you step outside. Prevents the camera from pumping when you walk along a doorway."
+L["STATUS_STATE_INTERACTION"] = "NPC Interaction"
+L["UI_PLACES_PAGE"] = "Places and NPCs"
+L["INTERACTION_HEADER"] = "NPC Interaction"
+L["INTERACTION_ZOOM"] = "Move Closer When Talking to NPCs"
+L["INTERACTION_ZOOM_DESC"] = "While a merchant, quest, bank, mail, auction or similar window is open, move the camera closer; when it closes, return to the previous zoom. Combat always wins. Needs Combat Zoom or Mount Zoom to be on."
+L["INTERACTION_ZOOM_FACTOR"] = "NPC Interaction Distance"
+L["INTERACTION_ZOOM_FACTOR_DESC"] = "Camera distance while an NPC window is open."
 
 -- Native settings window
 L["UI_OVERVIEW"] = "Overview"
