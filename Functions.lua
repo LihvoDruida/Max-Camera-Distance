@@ -3807,6 +3807,89 @@ function Functions:TogglePeek()
     return self:BeginPeek()
 end
 
+-- =====================================================================
+-- COMFORT MODE (motion sickness quick preset)
+-- =====================================================================
+-- One action instead of hunting through four menus. It is a ONE-SHOT write,
+-- never a managed CVar: shake and skyriding effects stay Blizzard's settings,
+-- and the player can still change them there. The values in place before the
+-- first apply are saved so "Restore" puts exactly those back.
+-- CameraKeepCharacterCentered is left alone on purpose: it disables ActionCam,
+-- and CVarGuard already owns that conflict.
+Functions.COMFORT_CVARS = {
+    { name = "ShakeStrengthCamera", value = 0 },
+    { name = "ShakeStrengthUI", value = 0 },
+    { name = "DisableAdvancedFlyingFullScreenEffects", value = 1 },
+    { name = "DisableAdvancedFlyingVelocityVFX", value = 1 },
+}
+Functions.COMFORT_OPTIONS = {
+    { key = "reduceUnexpectedMovement", value = true, cvar = "cameraReduceUnexpectedMovement" },
+    { key = "actionCamShoulderInCombat", value = false },
+    { key = "actionCamShoulderOutOfCombat", value = false },
+    { key = "actionCamPitch", value = false },
+}
+
+function Functions:IsComfortModeApplied(db)
+    db = db or DB()
+    return (db and type(db.comfortSaved) == "table") and true or false
+end
+
+-- Returns applied, skipped (names the client lacks or refused, e.g. a secure
+-- CVar during combat).
+function Functions:ApplyComfortMode()
+    local db = DB()
+    if not db then return 0, 0 end
+    local saved = type(db.comfortSaved) == "table" and db.comfortSaved or { cvars = {}, options = {} }
+    local firstApply = db.comfortSaved == nil
+    local applied, skipped = 0, 0
+
+    for _, entry in ipairs(self.COMFORT_CVARS) do
+        if Compat.HasCVar and Compat.HasCVar(entry.name) then
+            local before = Compat.SafeGetCVar and Compat.SafeGetCVar(entry.name)
+            if Compat.SafeSetCVar and Compat.SafeSetCVar(entry.name, entry.value) then
+                if firstApply or saved.cvars[entry.name] == nil then
+                    saved.cvars[entry.name] = before
+                end
+                applied = applied + 1
+            else
+                skipped = skipped + 1
+            end
+        end
+    end
+
+    for _, entry in ipairs(self.COMFORT_OPTIONS) do
+        if not entry.cvar or (Compat.HasCVar and Compat.HasCVar(entry.cvar)) then
+            if firstApply or saved.options[entry.key] == nil then
+                saved.options[entry.key] = db[entry.key] and true or false
+            end
+            db[entry.key] = entry.value
+            applied = applied + 1
+        end
+    end
+
+    db.comfortSaved = saved
+    self:AdjustCamera(true)
+    NotifyConfigChanged()
+    return applied, skipped
+end
+
+function Functions:RestoreComfortMode()
+    local db = DB()
+    local saved = db and db.comfortSaved
+    if type(saved) ~= "table" then return false end
+
+    for name, value in pairs(saved.cvars or {}) do
+        if Compat.SafeSetCVar then Compat.SafeSetCVar(name, value) end
+    end
+    for key, value in pairs(saved.options or {}) do
+        db[key] = value
+    end
+    db.comfortSaved = nil
+    self:AdjustCamera(true)
+    NotifyConfigChanged()
+    return true
+end
+
 function Functions:ResetCombatRhythm()
     ResetCombatRhythm()
 end
@@ -4598,7 +4681,7 @@ function Functions:SlashCmdHandler(msg)
     local db = ns.Database.db.profile
 
     if command == "" or command == "help" then
-        Functions:SendMessage(L["CMD_USAGE"] or "Usage: /mcd config | autozoom | automount | peek | shoulder [toggle|swap|center] | status | perf [reset] | gamepad [cvars] | deps | fastzoom | slowzoom | reset | debug on | debug off")
+        Functions:SendMessage(L["CMD_USAGE"] or "Usage: /mcd config | autozoom | automount | peek | comfort [on|off] | shoulder [toggle|swap|center] | status | perf [reset] | gamepad [cvars] | deps | fastzoom | slowzoom | reset | debug on | debug off")
 
     elseif command == "config" then
         if ns.Config and ns.Config.Open then
@@ -4643,6 +4726,18 @@ function Functions:SlashCmdHandler(msg)
             Functions:EndPeek()
         else
             Functions:TogglePeek()
+        end
+
+    elseif command == "comfort" then
+        if arg == "off" or (arg == "" and Functions:IsComfortModeApplied(db)) then
+            if Functions:RestoreComfortMode() then
+                Functions:SendMessage(L["MSG_COMFORT_RESTORED"])
+            else
+                Functions:SendMessage(L["MSG_COMFORT_NOTHING"])
+            end
+        else
+            local applied, skipped = Functions:ApplyComfortMode()
+            Functions:SendMessage(string.format(L["MSG_COMFORT_APPLIED"], applied, skipped))
         end
 
     elseif command == "status" then
