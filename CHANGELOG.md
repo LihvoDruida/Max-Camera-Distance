@@ -1,5 +1,11 @@
 # Unreleased
 
+- Fix flight paths: the taxi ride was read only at PLAYER_CONTROL_LOST /
+  GAINED, but UnitOnTaxi can change a moment later without an event. The ride
+  then got no mount distance, or the camera stayed in the mount state after
+  landing so mounting did nothing. The place watcher now also follows the taxi
+  (and vehicle) flag while those options are on.
+
 - Auto-zoom no longer fights the player:
   - Changing a setting that is not a distance (logging, Reactive Zoom, combat
     triggers, restore mode, shoulder camera, speeds, ...) no longer pulls the
