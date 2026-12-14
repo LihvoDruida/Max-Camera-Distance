@@ -554,6 +554,13 @@ L["INDOOR_ZOOM_IN_INSTANCES"] = "在地下城和团队副本中也生效"
 L["INDOOR_ZOOM_IN_INSTANCES_DESC"] = "关闭：仅野外使用室内距离。开启：副本内的室内区域在两次拉怪之间也使用。"
 L["INDOOR_RETURN_DELAY"] = "离开室内返回延迟"
 L["INDOOR_RETURN_DELAY_DESC"] = "走到室外后返回正常距离前的延迟。防止沿门口走动时镜头来回伸缩。"
+L["STATUS_STATE_INTERACTION"] = "NPC 交互"
+L["UI_PLACES_PAGE"] = "地点与 NPC"
+L["INTERACTION_HEADER"] = "NPC 交互"
+L["INTERACTION_ZOOM"] = "与 NPC 对话时拉近镜头"
+L["INTERACTION_ZOOM_DESC"] = "商人、任务、银行、邮箱、拍卖行等窗口打开时拉近镜头；关闭后恢复之前的缩放。战斗始终优先。需要开启战斗缩放或坐骑缩放。"
+L["INTERACTION_ZOOM_FACTOR"] = "NPC 交互距离"
+L["INTERACTION_ZOOM_FACTOR_DESC"] = "NPC 窗口打开时的镜头距离。"
 
 -- Native settings window
 L["UI_OVERVIEW"] = "概览"
