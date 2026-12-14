@@ -120,6 +120,7 @@ stage "Probe: AFK lifecycle" lua51_probe tests/probe_afk_lifecycle.lua
 stage "Probe: Smart Zoom cap and zoom-speed repair" lua51_probe tests/probe_smart_zoom_cap.lua
 stage "Probe: Skyriding mount zoom" lua51_probe tests/probe_skyriding.lua
 stage "Probe: taxi, indoor and peek zoom" lua51_probe tests/probe_situations.lua
+stage "Probe: comfort mode" lua51_probe tests/probe_comfort.lua
 stage "Probe: graphics CVars stay with the game" lua51_probe tests/probe_graphics_cvars.lua
 stage "Probe: combat transitions" lua51_probe tests/probe_combat_transitions.lua
 stage "Probe: optional library compatibility" lua51_probe tests/probe_library_fallback.lua

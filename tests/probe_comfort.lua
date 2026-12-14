@@ -1,0 +1,97 @@
+-- Comfort Mode: a one-shot motion-sickness preset that saves what it changes
+-- and restores exactly that, never leaving shake/skyriding CVars managed.
+local stub = dofile("tests/wow_stub.lua")
+_G.CreateFrame = stub.CreateFrame
+_G.UIParent = CreateFrame()
+_G.WOW_PROJECT_MAINLINE = 1
+_G.WOW_PROJECT_ID = 1
+_G.UnitName = function() return "Tester" end
+_G.GetRealmName = function() return "Realm" end
+_G.UnitClass = function() return "Warrior", "WARRIOR" end
+_G.GetTime = function() return 100 end
+_G.UnitIsAFK = function() return false end
+_G.IsMounted = function() return false end
+_G.UnitAffectingCombat = function() return false end
+_G.GetCameraZoom = function() return 15 end
+_G.IsInInstance = function() return false, "none" end
+_G.C_Timer = { After = function(_, cb) cb() end }
+_G.LibStub = function(name)
+    if name == "MaxCameraDistance-LibCamera-1.0" then
+        return { StopZooming = function() end, SetZoomUsingCVar = function() end }
+    end
+end
+_G.GetBuildInfo = function() return "12.1.7", "71423", "2026", 120107 end
+
+local function load(cvarValues)
+    local cvars = stub.InstallCVars(cvarValues)
+    _G.MaxCameraDistanceDB = { global = {} }
+    local ns = {}
+    for _, file in ipairs({ "Compat.lua", "Contexts.lua", "Database.lua", "CameraStateController.lua", "Functions.lua" }) do
+        assert(loadfile(file))("Max_Camera_Distance", ns)
+    end
+    if ns.Compat.MarkCVarsLoaded then ns.Compat.MarkCVarsLoaded() end
+    local db = ns.Database:GetDefaultProfile()
+    ns.Database.db = { profile = db }
+    return ns, ns.Functions, db, cvars
+end
+
+-- 1. Retail: every comfort CVar exists.
+local ns, f, db, cvars = load({
+    cameraDistanceMaxZoomFactor = 2.6, cameraDistanceMax = 39,
+    cameraReduceUnexpectedMovement = 0,
+    ShakeStrengthCamera = 1, ShakeStrengthUI = 0.25,
+    DisableAdvancedFlyingFullScreenEffects = 0, DisableAdvancedFlyingVelocityVFX = 0,
+})
+db.reduceUnexpectedMovement = false
+db.actionCamShoulderInCombat, db.actionCamShoulderOutOfCombat, db.actionCamPitch = true, true, true
+assert(not f:IsComfortModeApplied(), "comfort mode reported active before applying")
+
+local applied, skipped = f:ApplyComfortMode()
+assert(applied == 8 and skipped == 0, "unexpected counts " .. applied .. "/" .. skipped)
+assert(cvars:Number("ShakeStrengthCamera") == 0 and cvars:Number("ShakeStrengthUI") == 0, "shake not removed")
+assert(cvars:Number("DisableAdvancedFlyingFullScreenEffects") == 1, "skyriding full-screen effects not disabled")
+assert(cvars:Number("DisableAdvancedFlyingVelocityVFX") == 1, "skyriding velocity effects not disabled")
+assert(db.reduceUnexpectedMovement == true, "reduce unexpected movement not enabled")
+assert(cvars:Number("cameraReduceUnexpectedMovement") == 1, "reduce unexpected movement CVar not applied")
+assert(not db.actionCamShoulderInCombat and not db.actionCamShoulderOutOfCombat and not db.actionCamPitch,
+    "shoulder camera / dynamic pitch left on")
+assert(f:IsComfortModeApplied(), "comfort mode not reported active")
+
+-- 2. Applying twice must not overwrite the ORIGINAL saved values.
+f:ApplyComfortMode()
+assert(db.comfortSaved.cvars.ShakeStrengthCamera == "1", "second apply overwrote the saved shake value")
+assert(db.comfortSaved.options.actionCamPitch == true, "second apply overwrote the saved option")
+
+-- 3. Restore puts exactly the previous values back and clears the marker.
+assert(f:RestoreComfortMode(), "restore failed")
+assert(cvars:Number("ShakeStrengthCamera") == 1 and cvars:Number("ShakeStrengthUI") == 0.25, "shake not restored")
+assert(cvars:Number("DisableAdvancedFlyingFullScreenEffects") == 0, "skyriding effects not restored")
+assert(db.reduceUnexpectedMovement == false and db.actionCamPitch == true and db.actionCamShoulderInCombat == true,
+    "options not restored")
+assert(not f:IsComfortModeApplied() and not f:RestoreComfortMode(), "restore left comfort mode marked active")
+
+-- 4. The shake/skyriding CVars are never managed: a later game change sticks.
+f:ApplyComfortMode()
+cvars:Set("ShakeStrengthCamera", 0.25) -- the player changes it in Blizzard's Accessibility panel
+f:AdjustCamera(true)
+f:ApplyManagedCVars()
+assert(cvars:Number("ShakeStrengthCamera") == 0.25, "comfort mode fought the game's own shake setting")
+f:RestoreComfortMode()
+
+-- 5. Classic-style client without skyriding effects: those are skipped silently.
+ns, f, db, cvars = load({
+    cameraDistanceMaxZoomFactor = 3.4, cameraDistanceMax = 50,
+    cameraReduceUnexpectedMovement = 0, ShakeStrengthCamera = 1, ShakeStrengthUI = 1,
+})
+applied, skipped = f:ApplyComfortMode()
+assert(applied == 6 and skipped == 0, "missing CVars were counted (" .. applied .. "/" .. skipped .. ")")
+assert(db.comfortSaved.cvars.DisableAdvancedFlyingVelocityVFX == nil, "a missing CVar was saved for restore")
+assert(f:RestoreComfortMode() and cvars:Number("ShakeStrengthCamera") == 1, "restore failed without skyriding CVars")
+
+-- 6. Wired into the settings and the slash command.
+local config = assert(io.open("Config.lua")):read("*a")
+local functions = assert(io.open("Functions.lua")):read("*a")
+assert(config:find("comfortApply = {", 1, true) and config:find("comfortRestore = {", 1, true), "settings buttons missing")
+assert(functions:find('command == "comfort"', 1, true), "slash command comfort missing")
+
+print("probe_comfort: PASS (apply, idempotent save, exact restore, unmanaged game CVars, missing CVars, wiring)")
