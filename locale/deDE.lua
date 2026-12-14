@@ -353,7 +353,7 @@ L["MINIMAP_TOOLTIP_OPEN_SETTINGS"] = 'Klicken, um die Einstellungen zu öffnen'
 L["SETTINGS_APPLIED_FULL"] = "|cff00ff00Angewendet|r — Distanz: %.1f |cff888888(Übergang %.2fs)|r"
 
 -- Runtime diagnostics and slash commands
-L["CMD_USAGE"] = 'Verwendung: /mcd config | autozoom | automount | peek | status | perf [reset] | deps | fastzoom | slowzoom | reset | debug on | debug off'
+L["CMD_USAGE"] = 'Verwendung: /mcd config | autozoom | automount | peek | comfort | status | perf [reset] | deps | fastzoom | slowzoom | reset | debug on | debug off'
 L["STATUS_STATE_AFK"] = 'AFK'
 L["STATUS_STATE_DRAGONRACE_FIRST_PERSON"] = 'Drachenrennen-Egoansicht'
 L["STATUS_STATE_NORMAL"] = 'Normal'
@@ -486,6 +486,13 @@ L["BINDING_OPEN_CAMERA_SETTINGS"] = "Kameraeinstellungen öffnen"
 L["BINDING_PEEK"] = "Auf maximale Entfernung schauen (halten)"
 L["BINDING_TOGGLE_COMBAT_ZOOM"] = "Kampfzoom umschalten"
 L["BINDING_TOGGLE_MOUNT_ZOOM"] = "Reittierzoom umschalten"
+L["COMFORT_APPLY"] = "Komfortmodus (Reisekrankheit)"
+L["COMFORT_APPLY_DESC"] = "Ein Klick: unerwartete Kamerabewegung reduzieren, Schulterkamera und dynamische Neigung ausschalten, Kamera- und Bildschirmwackeln auf keins setzen und Vollbild-Effekte beim Himmelsreiten ausschalten. Wackeln und Himmelsreiten-Effekte bleiben Einstellungen des Spiels; Wiederherstellen setzt die vorherigen Werte zurück."
+L["COMFORT_RESTORE"] = "Einstellungen von vor dem Komfortmodus wiederherstellen"
+L["COMFORT_RESTORE_DESC"] = "Stellt Wackeln, Himmelsreiten-Effekte und Kameraeinstellungen wieder her, die vor dem Komfortmodus galten."
+L["MSG_COMFORT_APPLIED"] = "Komfortmodus angewendet: %d Einstellungen geändert, %d übersprungen (auf diesem Client nicht vorhanden oder im Kampf gesperrt)."
+L["MSG_COMFORT_RESTORED"] = "Einstellungen von vor dem Komfortmodus wiederhergestellt."
+L["MSG_COMFORT_NOTHING"] = "Komfortmodus ist nicht aktiv; nichts wiederherzustellen."
 L["STATUS_STATE_INDOOR"] = "Drinnen"
 L["STATUS_RETURN_KIND_INDOOR"] = "Rückkehr von drinnen"
 L["MOUNT_ZOOM_ON_TAXI"] = "Reittier-Entfernung auf Flugrouten"
