@@ -412,7 +412,7 @@ L["DEBUG_LEVEL_INFO"] = "Інформація"
 L["DEBUG_LEVEL_DEBUG"] = "Налагодження"
 
 -- Runtime diagnostics and slash commands
-L["CMD_USAGE"] = 'Використання: /mcd config | autozoom | automount | peek | preset [next|prev] | comfort | status | perf [reset] | deps | fastzoom | slowzoom | reset | debug on | debug off'
+L["CMD_USAGE"] = 'Використання: /mcd config | autozoom [on|off] | automount [on|off] | peek | preset [next|prev] | comfort [on|off] | shoulder [toggle|swap|center|config] | status | perf [reset] | gamepad [cvars] | deps | fastzoom | slowzoom | reset | debug on | debug off'
 L["STATUS_STATE_AFK"] = 'AFK'
 L["STATUS_STATE_DRAGONRACE_FIRST_PERSON"] = 'Перша особа у гонці'
 L["STATUS_STATE_NORMAL"] = 'Звичайний'
@@ -599,6 +599,8 @@ L["COMFORT_APPLY_DESC"] = "Одна кнопка: зменшує неочіку�
 L["COMFORT_RESTORE"] = "Повернути налаштування, що були до комфортного режиму"
 L["COMFORT_RESTORE_DESC"] = "Відновлює тряску, ефекти скайрайдингу та параметри камери, які були до застосування комфортного режиму."
 L["MSG_COMFORT_APPLIED"] = "Комфортний режим застосовано: змінено %d параметрів, пропущено %d (немає в цьому клієнті або заблоковано в бою)."
+L["MSG_COMFORT_PENDING"] = "Залишилося відновити параметрів: %d. Попередні значення збережено. Повтори /mcd comfort off."
+L["UI_PROFILE_CHANGED"] = "Активний профіль змінився. Дію скасовано."
 L["MSG_COMFORT_RESTORED"] = "Налаштування, що були до комфортного режиму, відновлено."
 L["MSG_COMFORT_NOTHING"] = "Комфортний режим не застосовано; нічого відновлювати."
 L["STATUS_STATE_INDOOR"] = "У приміщенні"

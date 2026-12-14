@@ -344,7 +344,16 @@ function UI:Apply(row, ...)
             local choices = self:Evaluate(row.option, "values", row.info, {})
             if choices[values[1]] then text = text .. "\n" .. clean(choices[values[1]]) end
         end
-        self:Confirm(text, commit)
+        local profile = ns.Database.db.profile
+        self:Confirm(text, function()
+            -- A spec change can replace the destination while this dialog is open.
+            if profile ~= ns.Database.db.profile then
+                UI:ShowDetails({ name = row.name, desc = L.UI_PROFILE_CHANGED })
+                UI:RequestRefresh()
+                return
+            end
+            commit()
+        end)
     else
         commit()
     end
@@ -1006,7 +1015,7 @@ function UI:Create()
     done:SetScript("OnClick", function() w:Hide() end)
     w:SetScript("OnHide", function()
         self.interacting = false
-        self:CloseChoices(); if self.confirm then self.confirm:Hide() end
+        self:CloseChoices(); if self.confirm then self.confirm.callback = nil; self.confirm:Hide() end
         self.search:ClearFocus()
         for _, pool in pairs(self.pools) do
             for _, f in ipairs(pool) do

@@ -117,6 +117,23 @@ db.comfortSaved = { cvars = { ShakeStrengthCamera = "0.5" }, options = { actionC
 cvars:Set("ShakeStrengthCamera", 0)
 assert(f:RestoreComfortMode() and cvars:Number("ShakeStrengthCamera") == 0.5, "legacy saved CVars were not restored")
 
+-- Failed writes retain only the outstanding originals for a later retry.
+f:ApplyComfortMode()
+local setter = ns.Compat.SafeSetCVar
+ns.Compat.SafeSetCVar = function(name, value)
+    if name == "ShakeStrengthCamera" then return false end
+    return setter(name, value)
+end
+local ok, remaining = f:RestoreComfortMode()
+assert(not ok and remaining == 1 and f:IsComfortModeApplied(), "blocked restore reported success")
+assert(f:GetComfortCVarStore(false).ShakeStrengthUI == nil, "successful restore kept for retry")
+ns.Compat.SafeSetCVar = setter
+cvars:Set("ShakeStrengthUI", 0.75)
+assert(f:RestoreComfortMode() and cvars:Number("ShakeStrengthCamera") == 0.5, "retry lost original")
+assert(cvars:Number("ShakeStrengthUI") == 0.75, "retry overwrote a new preference")
+f.SendMessage = function() end
+f:SlashCmdHandler("comfort of")
+assert(not f:IsComfortModeApplied(), "typo applied comfort mode")
 -- 7. Wired into the settings and the slash command.
 local config = assert(io.open("Config.lua")):read("*a")
 local functions = assert(io.open("Functions.lua")):read("*a")

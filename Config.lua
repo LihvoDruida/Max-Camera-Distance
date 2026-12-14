@@ -1837,7 +1837,7 @@ function Config:SetupOptions()
                         end,
                         desc = L["COMFORT_APPLY_DESC"] or "One click: reduce unexpected camera movement, turn off the shoulder camera and dynamic pitch, set camera and screen shake to none, and turn off full-screen Skyriding effects. Shake and Skyriding effects stay the game's own settings; Restore puts your previous values back.",
                         func = function()
-                            if ns.Functions and ns.Functions.ApplyComfortMode then ns.Functions:ApplyComfortMode() end
+                            if ns.Functions and ns.Functions.RunComfortCommand then ns.Functions:RunComfortCommand("on") end
                         end,
                         order = 3.1,
                         width = "full",
@@ -1847,7 +1847,7 @@ function Config:SetupOptions()
                         name = L["COMFORT_RESTORE"] or "Restore Settings from Before Comfort Mode",
                         desc = L["COMFORT_RESTORE_DESC"] or "Puts back the shake, Skyriding effect and camera settings that were in place before Comfort Mode was applied.",
                         func = function()
-                            if ns.Functions and ns.Functions.RestoreComfortMode then ns.Functions:RestoreComfortMode() end
+                            if ns.Functions and ns.Functions.RunComfortCommand then ns.Functions:RunComfortCommand("off") end
                         end,
                         hidden = function()
                             return not (ns.Functions and ns.Functions.IsComfortModeApplied and ns.Functions:IsComfortModeApplied())
