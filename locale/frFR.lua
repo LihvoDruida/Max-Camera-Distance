@@ -353,7 +353,7 @@ L["MINIMAP_TOOLTIP_OPEN_SETTINGS"] = 'Cliquez pour ouvrir les paramètres'
 L["SETTINGS_APPLIED_FULL"] = "|cff00ff00Appliqué|r — distance : %.1f |cff888888(transition %.2fs)|r"
 
 -- Runtime diagnostics and slash commands
-L["CMD_USAGE"] = 'Utilisation : /mcd config | autozoom | automount | peek | comfort | status | perf [reset] | deps | fastzoom | slowzoom | reset | debug on | debug off'
+L["CMD_USAGE"] = 'Utilisation : /mcd config | autozoom | automount | peek | preset [next|prev] | comfort | status | perf [reset] | deps | fastzoom | slowzoom | reset | debug on | debug off'
 L["STATUS_STATE_AFK"] = 'ABS'
 L["STATUS_STATE_DRAGONRACE_FIRST_PERSON"] = 'Course draconique première personne'
 L["STATUS_STATE_NORMAL"] = 'Normal'
@@ -527,6 +527,14 @@ L["CITY_ZOOM"] = "Distance distincte en ville et à l'auberge"
 L["CITY_ZOOM_DESC"] = "Hors combat, utilise sa propre distance de caméra en zone de repos (capitales et auberges). Les distances intérieure et de maison priment là où elles s'appliquent. Nécessite le zoom de combat ou le zoom en monture."
 L["CITY_ZOOM_FACTOR"] = "Distance en ville"
 L["CITY_ZOOM_FACTOR_DESC"] = "Distance de caméra en ville et à l'auberge hors combat."
+L["BINDING_NEXT_PRESET"] = "Préréglage de distance suivant"
+L["BINDING_PREV_PRESET"] = "Préréglage de distance précédent"
+L["MSG_PRESET_USAGE"] = "Utilisation : /mcd preset [next|prev|close|balanced|far|max|default|manual]"
+L["MSG_PRESET_UNAVAILABLE"] = "La situation actuelle n'a pas de préréglages de distance (intérieur, maison, ville, PNJ, absent)."
+L["MSG_PRESET_CHANGED"] = "Préréglage %s : %s"
+L["CITY_RETURN_DELAY"] = "Délai de retour après la ville"
+L["CITY_RETURN_DELAY_DESC"] = "Délai avant de revenir à la distance normale quand vous quittez la zone de repos, pour que la caméra ne saute pas à sa limite."
+L["STATUS_RETURN_KIND_CITY"] = "Retour après la ville"
 L["UI_SPEC_PROFILES"] = "Profil par spécialisation"
 L["UI_SPEC_PROFILES_ENABLE"] = "Changer de profil avec la spécialisation"
 L["UI_SPEC_PROFILES_ENABLE_DESC"] = "Quand vous changez de spécialisation (ou de groupe de talents avec la double spécialisation), le profil choisi pour elle est activé. Enregistré par personnage ; sans choix, le profil ne change pas."

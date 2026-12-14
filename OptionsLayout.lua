@@ -71,7 +71,7 @@ function Layout:Apply(options)
     local indoor = page("indoorSettings", "UI_PLACES_PAGE", 5.5)
     move(combat, indoor, { "indoorHeader", "indoorZoom", "indoorZoomFactor",
         "indoorZoomInInstances", "indoorReturnDelay",
-        "cityHeader", "cityZoom", "cityZoomFactor",
+        "cityHeader", "cityZoom", "cityZoomFactor", "cityReturnDelay",
         "houseHeader", "houseZoom", "houseZoomFactor",
         "interactionHeader", "interactionZoom", "interactionZoomFactor" }, 1)
     combat.zoomRestoreSetting.order, combat.respectManualStateZoom.order = 15, 16

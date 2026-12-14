@@ -100,6 +100,7 @@ end
 local function reset()
     for k in pairs(world) do world[k] = false end
     db.indoorZoom, db.indoorZoomInInstances = false, false
+    db.houseZoom, db.cityZoom = false, false
     db.mountZoomOnTaxi, db.mountZoomInVehicle = true, false
     evaluate("reset", 20)
     assert(zoom == 15, "reset did not return to the normal distance (" .. tostring(zoom) .. ")")
@@ -272,6 +273,28 @@ world.editor = false
 f:BeginPeek(); advance(0)
 f:EndPeek(); advance(0)
 assert(not f:IsPeekActive(), "peek still active after release")
+-- The house interior has no enter/leave event: with only the house option
+-- on, the place poller must still run and see the house.
+reset()
+db.houseZoom = true
+f:RefreshIndoorWatch(db)
+assert(f._indoorWatch:IsShown(), "place poller not running for the house alone")
+assert(f:GetPlaceKey(db) == "--", "place key wrong outside")
+world.house = true
+assert(f:GetPlaceKey(db) == "-h", "place poller did not see the house")
+-- A delayed combat return must not move the camera once the editor is open.
+assert(evaluate("house_again") == 10, "house distance not applied")
+world.combat = true
+evaluate("house_pull2")
+world.combat = false
+evaluate("house_drop2", 0)
+world.editor = true
+zoom = 27 -- the editor camera
+advance(20)
+assert(zoom == 27, "a delayed combat return moved the house editor camera")
+world.editor = false
+f:AdjustCamera(true); advance(0.5) -- what HOUSE_EDITOR_MODE_CHANGED schedules
+assert(zoom == 10 and stateOf() == "house", "house distance not re-applied after the editor (" .. tostring(zoom) .. ")")
 db.houseZoom = false
 reset()
 
@@ -297,19 +320,65 @@ world.combat = false
 assert(evaluate("city_combat_end", 20) == 20, "leaving combat did not return to the city distance")
 world.resting = false
 assert(evaluate("city_left", 20) == 15, "leaving the city did not return to the normal distance")
+-- Leaving the city waits for its return delay; walking back cancels it;
+-- a rested area inside an instance is ignored.
+assert(db.cityReturnDelay == 2, "city return delay default changed")
+world.resting = true
+evaluate("city2", 20)
+world.resting = false
+assert(evaluate("city_exit", 1) == 20, "leaving the city did not wait for the return delay")
+world.resting = true
+evaluate("city_back", 3)
+assert(zoom == 20 and stateOf() == "city", "a stale city return fired after walking back in")
+world.instance = true
+assert(evaluate("city_instance", 20) == 15, "a rested area inside an instance used the city distance")
 db.cityZoom = false
+reset()
+
+-- 13b. Preset cycle: steps the preset of the current situation only.
+reset()
+assert(f:GetCycleDistanceKey(db) == "minZoomFactor", "normal state did not cycle the normal preset")
+db.normalZoomPreset = "manual" -- 15 yd manual: the next preset beyond it is Balanced (21 yd)
+assert(f:CyclePreset(1) == "balanced" and zoom == 21, "next preset from manual 15 yd was not Balanced")
+assert(f:CyclePreset(1) == "far" and f:CyclePreset(1) == "max" and f:CyclePreset(1) == "close", "preset cycle did not wrap")
+assert(f:CyclePreset(-1) == "max", "previous preset did not wrap backwards")
+assert(db.mountZoomPreset == "manual", "cycling the normal preset changed the mount preset")
+world.mounted = true
+evaluate("cycle_mount")
+assert(f:GetCycleDistanceKey(db) == "mountZoomFactor", "mounted state did not cycle the mount preset")
+assert(f:CyclePreset("close") == "close" and db.mountZoomPreset == "close" and zoom == 14, "named mount preset was not applied")
+assert(f:CyclePreset("manual") == "manual" and zoom == 35, "manual did not return to the slider distance")
+assert(f:CyclePreset("nonsense") == nil, "an unknown preset name was accepted")
+world.mounted = false
+db.indoorZoom, world.indoors = true, true
+evaluate("cycle_indoor")
+local none, noneState = f:CyclePreset(1)
+assert(none == nil and noneState == "indoor", "indoor state (no presets) changed a preset")
+db.indoorZoom, world.indoors = false, false
+db.autoCombatZoom, db.autoMountZoom = false, false
+assert(f:GetCycleDistanceKey(db) == "maxZoomFactor", "Smart Zoom off did not cycle the manual maximum")
+db.autoCombatZoom, db.autoMountZoom = true, true
+local said = {}
+local send = f.SendMessage
+f.SendMessage = function(_, text) said[#said + 1] = text end
+assert(f:RunPresetCommand("next") == "close", "/mcd preset next failed")
+assert(#said == 1, "/mcd preset next did not report the new preset")
+assert(f:RunPresetCommand("bogus") == nil and #said == 2, "/mcd preset bogus did not print usage")
+f.SendMessage = send
+f:CyclePreset("manual")
 reset()
 
 -- 14. Slash command, bindings and events are wired.
 local core = assert(io.open("Core.lua")):read("*a")
 local bindings = assert(io.open("Bindings.xml")):read("*a")
 local functions = assert(io.open("Functions.lua")):read("*a")
-for _, name in ipairs({ "MAXCAMDIST_PEEK", "MAXCAMDIST_TOGGLE_COMBAT_ZOOM", "MAXCAMDIST_TOGGLE_MOUNT_ZOOM" }) do
+for _, name in ipairs({ "MAXCAMDIST_NEXT_PRESET", "MAXCAMDIST_PREV_PRESET", "MAXCAMDIST_PEEK", "MAXCAMDIST_TOGGLE_COMBAT_ZOOM", "MAXCAMDIST_TOGGLE_MOUNT_ZOOM" }) do
     assert(bindings:find('name="' .. name .. '"', 1, true), "binding missing: " .. name)
     assert(core:find("BINDING_NAME_" .. name, 1, true), "binding label missing: " .. name)
 end
 assert(bindings:find('runOnUp="true"', 1, true), "peek binding does not see key release")
 assert(functions:find('command == "peek"', 1, true), "slash command peek missing")
+assert(functions:find('command == "preset"', 1, true), "slash command preset missing")
 assert(core:find("SafeCall(ns.Functions.EndPeek", 1, true), "loading screen does not end a held peek")
 assert(functions:find("Functions._peek = nil", 1, true), "AFK does not clear a held peek")
 for _, event in ipairs({ "ZONE_CHANGED", "ZONE_CHANGED_INDOORS",
@@ -318,4 +387,4 @@ for _, event in ipairs({ "ZONE_CHANGED", "ZONE_CHANGED_INDOORS",
     assert(core:find("eventHandlers." .. event .. " =", 1, true), "Core does not handle " .. event)
 end
 
-print("probe_situations: PASS (taxi, vehicle opt-in, indoor distance + doorway delay, combat return indoors, instances, poller, peek, NPC interaction, housing, cities)")
+print("probe_situations: PASS (taxi, vehicle opt-in, indoor distance + doorway delay, combat return indoors, instances, poller, peek, NPC interaction, housing + interior poller + editor, cities + return delay, preset cycle)")

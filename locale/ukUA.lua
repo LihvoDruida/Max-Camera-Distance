@@ -412,7 +412,7 @@ L["DEBUG_LEVEL_INFO"] = "Інформація"
 L["DEBUG_LEVEL_DEBUG"] = "Налагодження"
 
 -- Runtime diagnostics and slash commands
-L["CMD_USAGE"] = 'Використання: /mcd config | autozoom | automount | peek | comfort | status | perf [reset] | deps | fastzoom | slowzoom | reset | debug on | debug off'
+L["CMD_USAGE"] = 'Використання: /mcd config | autozoom | automount | peek | preset [next|prev] | comfort | status | perf [reset] | deps | fastzoom | slowzoom | reset | debug on | debug off'
 L["STATUS_STATE_AFK"] = 'AFK'
 L["STATUS_STATE_DRAGONRACE_FIRST_PERSON"] = 'Перша особа у гонці'
 L["STATUS_STATE_NORMAL"] = 'Звичайний'
@@ -635,6 +635,14 @@ L["CITY_ZOOM"] = "Окрема дистанція в містах і тавер�
 L["CITY_ZOOM_DESC"] = "Поза боєм у зоні відпочинку (столиці й таверни) діє власна дистанція камери. Там, де діють «Приміщення» або дистанція будинку, вони мають пріоритет. Потрібен бойовий зум або зум на маунті."
 L["CITY_ZOOM_FACTOR"] = "Дистанція в місті"
 L["CITY_ZOOM_FACTOR_DESC"] = "Дистанція камери в містах і тавернах поза боєм."
+L["BINDING_NEXT_PRESET"] = "Наступний пресет дистанції"
+L["BINDING_PREV_PRESET"] = "Попередній пресет дистанції"
+L["MSG_PRESET_USAGE"] = "Використання: /mcd preset [next|prev|close|balanced|far|max|default|manual]"
+L["MSG_PRESET_UNAVAILABLE"] = "Для поточної ситуації пресетів дистанції немає (приміщення, будинок, місто, NPC, AFK)."
+L["MSG_PRESET_CHANGED"] = "Пресет «%s»: %s"
+L["CITY_RETURN_DELAY"] = "Затримка повернення після міста"
+L["CITY_RETURN_DELAY_DESC"] = "Затримка перед поверненням до звичайної дистанції, коли ви виходите із зони відпочинку, щоб камера не смикалася на її межі."
+L["STATUS_RETURN_KIND_CITY"] = "Повернення після міста"
 L["UI_SPEC_PROFILES"] = "Профіль за спеціалізацією"
 L["UI_SPEC_PROFILES_ENABLE"] = "Перемикати профіль разом зі спеціалізацією"
 L["UI_SPEC_PROFILES_ENABLE_DESC"] = "Після зміни спеціалізації (або групи талантів при подвійній спеціалізації) вмикається вибраний для неї профіль. Зберігається для кожного персонажа окремо; без вибору профіль не змінюється."

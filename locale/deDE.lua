@@ -353,7 +353,7 @@ L["MINIMAP_TOOLTIP_OPEN_SETTINGS"] = 'Klicken, um die Einstellungen zu öffnen'
 L["SETTINGS_APPLIED_FULL"] = "|cff00ff00Angewendet|r — Distanz: %.1f |cff888888(Übergang %.2fs)|r"
 
 -- Runtime diagnostics and slash commands
-L["CMD_USAGE"] = 'Verwendung: /mcd config | autozoom | automount | peek | comfort | status | perf [reset] | deps | fastzoom | slowzoom | reset | debug on | debug off'
+L["CMD_USAGE"] = 'Verwendung: /mcd config | autozoom | automount | peek | preset [next|prev] | comfort | status | perf [reset] | deps | fastzoom | slowzoom | reset | debug on | debug off'
 L["STATUS_STATE_AFK"] = 'AFK'
 L["STATUS_STATE_DRAGONRACE_FIRST_PERSON"] = 'Drachenrennen-Egoansicht'
 L["STATUS_STATE_NORMAL"] = 'Normal'
@@ -527,6 +527,14 @@ L["CITY_ZOOM"] = "Eigene Entfernung in Städten und Gasthäusern"
 L["CITY_ZOOM_DESC"] = "Außerhalb des Kampfes gilt beim Ausruhen (Hauptstädte und Gasthäuser) eine eigene Kameraentfernung. Innenraum- und Hausentfernung haben dort Vorrang, wo sie greifen. Kampfzoom oder Reittierzoom muss aktiv sein."
 L["CITY_ZOOM_FACTOR"] = "Entfernung in der Stadt"
 L["CITY_ZOOM_FACTOR_DESC"] = "Kameraentfernung in Städten und Gasthäusern außerhalb des Kampfes."
+L["BINDING_NEXT_PRESET"] = "Nächste Entfernungsvorgabe"
+L["BINDING_PREV_PRESET"] = "Vorherige Entfernungsvorgabe"
+L["MSG_PRESET_USAGE"] = "Verwendung: /mcd preset [next|prev|close|balanced|far|max|default|manual]"
+L["MSG_PRESET_UNAVAILABLE"] = "Für die aktuelle Situation gibt es keine Entfernungsvorgaben (drinnen, Haus, Stadt, NPC, AFK)."
+L["MSG_PRESET_CHANGED"] = "Vorgabe für %s: %s"
+L["CITY_RETURN_DELAY"] = "Verzögerung nach der Stadt"
+L["CITY_RETURN_DELAY_DESC"] = "Wartezeit, bevor nach dem Verlassen des Erholungsgebiets zur normalen Entfernung zurückgekehrt wird, damit die Kamera am Rand nicht springt."
+L["STATUS_RETURN_KIND_CITY"] = "Rückkehr aus der Stadt"
 L["UI_SPEC_PROFILES"] = "Profil je Spezialisierung"
 L["UI_SPEC_PROFILES_ENABLE"] = "Profil mit der Spezialisierung wechseln"
 L["UI_SPEC_PROFILES_ENABLE_DESC"] = "Beim Wechsel der Spezialisierung (oder der Talentgruppe bei dualer Spezialisierung) wird das dafür gewählte Profil aktiviert. Pro Charakter gespeichert; ohne Auswahl bleibt das Profil unverändert."

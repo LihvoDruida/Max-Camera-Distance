@@ -399,7 +399,7 @@ L["MINIMAP_TOOLTIP_OPEN_SETTINGS"] = '点击打开设置'
 L["SETTINGS_APPLIED_FULL"] = "|cff00ff00已应用|r — 距离：%.1f |cff888888（过渡 %.2fs）|r"
 
 -- Runtime diagnostics and slash commands
-L["CMD_USAGE"] = '用法：/mcd config | autozoom | automount | peek | comfort | status | perf [reset] | deps | fastzoom | slowzoom | reset | debug on | debug off'
+L["CMD_USAGE"] = '用法：/mcd config | autozoom | automount | peek | preset [next|prev] | comfort | status | perf [reset] | deps | fastzoom | slowzoom | reset | debug on | debug off'
 L["STATUS_STATE_AFK"] = '暂离'
 L["STATUS_STATE_DRAGONRACE_FIRST_PERSON"] = '竞速第一人称'
 L["STATUS_STATE_NORMAL"] = '常规'
@@ -573,6 +573,14 @@ L["CITY_ZOOM"] = "城市和旅店中使用单独距离"
 L["CITY_ZOOM_DESC"] = "非战斗时在休息区域（主城和旅店）使用独立的镜头距离。室内距离和房屋距离在其适用处优先。需要开启战斗缩放或坐骑缩放。"
 L["CITY_ZOOM_FACTOR"] = "城市距离"
 L["CITY_ZOOM_FACTOR_DESC"] = "非战斗时城市和旅店中的镜头距离。"
+L["BINDING_NEXT_PRESET"] = "下一个距离预设"
+L["BINDING_PREV_PRESET"] = "上一个距离预设"
+L["MSG_PRESET_USAGE"] = "用法：/mcd preset [next|prev|close|balanced|far|max|default|manual]"
+L["MSG_PRESET_UNAVAILABLE"] = "当前情境没有距离预设（室内、房屋、城市、NPC、暂离）。"
+L["MSG_PRESET_CHANGED"] = "%s 预设：%s"
+L["CITY_RETURN_DELAY"] = "离开城市返回延迟"
+L["CITY_RETURN_DELAY_DESC"] = "离开休息区域后返回常规距离前的延迟，避免镜头在边界处跳动。"
+L["STATUS_RETURN_KIND_CITY"] = "离开城市返回"
 L["UI_SPEC_PROFILES"] = "按专精切换配置"
 L["UI_SPEC_PROFILES_ENABLE"] = "随专精切换配置文件"
 L["UI_SPEC_PROFILES_ENABLE_DESC"] = "切换专精（或双天赋的天赋组）时，启用为其选择的配置文件。按角色保存；未设置的栏位不会更改配置。"

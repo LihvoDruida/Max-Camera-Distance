@@ -29,6 +29,8 @@ _G["BINDING_NAME_MAXCAMDIST_OPEN_CAMERA_SETTINGS"] = L["BINDING_OPEN_CAMERA_SETT
 _G["BINDING_NAME_MAXCAMDIST_PEEK"] = L["BINDING_PEEK"] or "Look out to max distance (hold)"
 _G["BINDING_NAME_MAXCAMDIST_TOGGLE_COMBAT_ZOOM"] = L["BINDING_TOGGLE_COMBAT_ZOOM"] or "Toggle combat zoom"
 _G["BINDING_NAME_MAXCAMDIST_TOGGLE_MOUNT_ZOOM"] = L["BINDING_TOGGLE_MOUNT_ZOOM"] or "Toggle mount zoom"
+_G["BINDING_NAME_MAXCAMDIST_NEXT_PRESET"] = L["BINDING_NEXT_PRESET"] or "Next distance preset"
+_G["BINDING_NAME_MAXCAMDIST_PREV_PRESET"] = L["BINDING_PREV_PRESET"] or "Previous distance preset"
 
 local USES_MODERN_API = Compat.USES_MODERN_API and true or false
 
@@ -529,6 +531,10 @@ eventHandlers.PLAYER_REGEN_ENABLED = function(event)
     -- managed CVar: doing so would briefly re-enable motion-sickness CVars while
     -- an in-combat shoulder mode is still transitioning out.
     SetPlayerCombatEvent(false)
+    -- A spec change during combat waited for this moment.
+    if ns.Database and ns.Database.pendingSpecProfile then
+        ApplySpecProfile()
+    end
     local guard = ns.CVarGuard or ns.CVarMonitor
     if guard and guard.Refresh then
         SafeCall(guard.Refresh, "CVarGuard.RefreshAfterCombat", guard, true)
@@ -692,7 +698,7 @@ eventHandlers.ZONE_CHANGED_NEW_AREA = ForceSmartUpdate
 -- poller catches the rest; without that option these events do nothing.
 local function OnSubZoneChanged(event)
     local db = ns.Database and ns.Database.db and ns.Database.db.profile
-    if db and db.indoorZoom then RequestSmartUpdate(event) end
+    if db and (db.indoorZoom or db.houseZoom) then RequestSmartUpdate(event) end
 end
 eventHandlers.ZONE_CHANGED = OnSubZoneChanged
 

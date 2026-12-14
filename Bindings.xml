@@ -20,4 +20,10 @@
     <Binding name="MAXCAMDIST_TOGGLE_MOUNT_ZOOM">
         if SlashCmdList and SlashCmdList.MAXCAMDIST then SlashCmdList.MAXCAMDIST("automount") end
     </Binding>
+    <Binding name="MAXCAMDIST_NEXT_PRESET">
+        if SlashCmdList and SlashCmdList.MAXCAMDIST then SlashCmdList.MAXCAMDIST("preset next") end
+    </Binding>
+    <Binding name="MAXCAMDIST_PREV_PRESET">
+        if SlashCmdList and SlashCmdList.MAXCAMDIST then SlashCmdList.MAXCAMDIST("preset prev") end
+    </Binding>
 </Bindings>
