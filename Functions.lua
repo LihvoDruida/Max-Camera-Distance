@@ -86,21 +86,18 @@ local print    = print
 
 local math_abs = math.abs
 local math_floor = math.floor
-local tinsert  = table.insert
 local strlower = string.lower
 
+-- The main chunk is close to Lua 5.1's limit of 200 active locals (a file
+-- over it does not compile at all). Single-use APIs (MoveView*, GetCameraZoom,
+-- CloseAllWindows, UnitThreatSituation) are read from _G at the call site
+-- instead of taking a local slot; diagnostics/static.lua guards the headroom.
 local UnitAffectingCombat   = UnitAffectingCombat
-local UnitThreatSituation   = UnitThreatSituation
 local IsInInstance          = IsInInstance
 local IsMounted             = IsMounted
 local GetShapeshiftForm     = GetShapeshiftForm
 local GetShapeshiftFormInfo = GetShapeshiftFormInfo
 local UnitIsAFK             = UnitIsAFK
-local MoveViewRightStart    = MoveViewRightStart
-local MoveViewRightStop     = MoveViewRightStop
-local MoveViewLeftStart     = MoveViewLeftStart
-local MoveViewLeftStop      = MoveViewLeftStop
-local GetCameraZoom         = GetCameraZoom
 local UnitIsUnit            = UnitIsUnit
 local IsEncounterInProgress = IsEncounterInProgress
 local GetTime = GetTime
@@ -108,7 +105,6 @@ local UnitIsDead = UnitIsDead
 local UnitIsGhost = UnitIsGhost
 local UnitOnTaxi = UnitOnTaxi
 local IsFlying = IsFlying
-local CloseAllWindows = CloseAllWindows
 
 local IsInRaid             = Compat.IsInRaid or IsInRaid
 local IsInGroup            = Compat.IsInGroup or IsInGroup
@@ -2926,7 +2922,7 @@ if type(safeExitFrame.EnableGamePadButton) == "function" then
     end)
 end
 if UISpecialFrames and safeExitFrame.GetName then
-    tinsert(UISpecialFrames, safeExitFrame:GetName())
+    table.insert(UISpecialFrames, safeExitFrame:GetName())
 end
 
 local raceFirstPersonApplied = false
