@@ -617,6 +617,12 @@ L["CITY_ZOOM"] = "Use a Separate Distance in Cities and Inns"
 L["CITY_ZOOM_DESC"] = "Outside combat, use its own camera distance while resting (capital cities and inns). Indoor Distance and the house distance win where they apply. Needs Combat Zoom or Mount Zoom to be on."
 L["CITY_ZOOM_FACTOR"] = "City Distance"
 L["CITY_ZOOM_FACTOR_DESC"] = "Camera distance in cities and inns outside combat."
+L["UI_SPEC_PROFILES"] = "Profile per Specialization"
+L["UI_SPEC_PROFILES_ENABLE"] = "Switch Profile with Specialization"
+L["UI_SPEC_PROFILES_ENABLE_DESC"] = "When you change specialization (or talent group with dual spec), switch to the profile chosen for it. Saved per character; unset slots leave the profile alone."
+L["UI_SPEC_SLOT"] = "Talent group %d"
+L["UI_SPEC_PROFILE_NONE"] = "Do not switch"
+L["MSG_SPEC_PROFILE"] = "Profile switched to %s for this specialization."
 
 -- Native settings window
 L["UI_OVERVIEW"] = "Overview"

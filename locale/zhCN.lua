@@ -573,6 +573,12 @@ L["CITY_ZOOM"] = "城市和旅店中使用单独距离"
 L["CITY_ZOOM_DESC"] = "非战斗时在休息区域（主城和旅店）使用独立的镜头距离。室内距离和房屋距离在其适用处优先。需要开启战斗缩放或坐骑缩放。"
 L["CITY_ZOOM_FACTOR"] = "城市距离"
 L["CITY_ZOOM_FACTOR_DESC"] = "非战斗时城市和旅店中的镜头距离。"
+L["UI_SPEC_PROFILES"] = "按专精切换配置"
+L["UI_SPEC_PROFILES_ENABLE"] = "随专精切换配置文件"
+L["UI_SPEC_PROFILES_ENABLE_DESC"] = "切换专精（或双天赋的天赋组）时，启用为其选择的配置文件。按角色保存；未设置的栏位不会更改配置。"
+L["UI_SPEC_SLOT"] = "天赋组 %d"
+L["UI_SPEC_PROFILE_NONE"] = "不切换"
+L["MSG_SPEC_PROFILE"] = "已为当前专精切换到配置：%s。"
 
 -- Native settings window
 L["UI_OVERVIEW"] = "概览"
