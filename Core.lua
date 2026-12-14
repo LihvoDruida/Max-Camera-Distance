@@ -687,6 +687,23 @@ local function OnSubZoneChanged(event)
 end
 eventHandlers.ZONE_CHANGED = OnSubZoneChanged
 
+-- Player housing: entering/leaving a plot, and the editor opening or closing
+-- (Smart Zoom pauses while it is open and catches up afterwards).
+local function OnHousingChanged(event)
+    local db = ns.Database and ns.Database.db and ns.Database.db.profile
+    if not db then return end
+    if event == "HOUSE_EDITOR_MODE_CHANGED" then
+        if ns.Functions and ns.Functions.ScheduleStabilizedUpdate then
+            SafeCall(ns.Functions.ScheduleStabilizedUpdate, "ScheduleStabilizedUpdate", ns.Functions, { 0, 0.25 }, true)
+        end
+    elseif db.houseZoom then
+        RequestSmartUpdate(event)
+    end
+end
+eventHandlers.HOUSE_PLOT_ENTERED = OnHousingChanged
+eventHandlers.HOUSE_PLOT_EXITED = OnHousingChanged
+eventHandlers.HOUSE_EDITOR_MODE_CHANGED = OnHousingChanged
+
 -- NPC windows (merchant, quest giver, bank, mail...). The type filter lives in
 -- Functions so the same list drives the event and the tests.
 eventHandlers.PLAYER_INTERACTION_MANAGER_FRAME_SHOW = function(event, interactionType)
