@@ -19,6 +19,7 @@ ignore:
   - cliff.toml
   - tools
   - tests
+  - diagnostics
   - check_all.sh
   - .api-cache
   - .DS_Store

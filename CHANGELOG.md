@@ -1,5 +1,25 @@
 # Unreleased
 
+- Auto-zoom no longer fights the player:
+  - Changing a setting that is not a distance (logging, Reactive Zoom, combat
+    triggers, restore mode, shoulder camera, speeds, ...) no longer pulls the
+    camera back to the state distance. Combat and mount presets changed while
+    out of that state no longer move the camera either.
+  - Loading screens, zoning, camera view keys and the first seconds after login
+    keep the zoom chosen with the wheel; only a changed situation moves it.
+  - With Mount Zoom alone the Normal Distance now applies (and can be edited);
+    the camera no longer flies out to the maximum after dismounting, /reload or
+    a loading screen. Existing Mount-Zoom-only profiles keep their old camera.
+  - A group member fighting out of range in the open world no longer triggers
+    combat zoom.
+  - Open-world combat in a party uses the Open World distance instead of the
+    Dungeon one; an outdoor raid uses the Raid distance only against a world
+    boss.
+  - Adaptive zoom restore also returns to the zoom you had before a chain of
+    temporary states (mount -> combat, mount -> NPC window).
+- Diagnostics rebuilt from scratch: `diagnostics/` simulates the client camera
+  and checks auto-zoom rules and setting conflicts on every supported client.
+
 - AFK mode: if the game refuses to show the interface again when AFK ends
   (combat lockdown), the addon no longer forgets it; the interface is restored
   as soon as combat ends instead of staying hidden.

@@ -107,9 +107,11 @@ local function SetLanguageOption(value)
     ApplyLanguageLive()
 end
 
-local function ApplyNow()
+local function ApplyNow(key)
     if ns.Functions and ns.Functions.AdjustCamera then
-        ns.Functions:AdjustCamera(true)
+        local reason = key and ns.Functions.GetOptionApplyReason
+            and ns.Functions:GetOptionApplyReason(key) or nil
+        ns.Functions:AdjustCamera(true, reason)
     end
 end
 
@@ -323,7 +325,7 @@ local function SetOption(key, value)
             ns.GamePad:OnOptionChanged(key, value)
         end
     elseif shouldApplyNow then
-        ApplyNow()
+        ApplyNow(key)
     end
 
     Config:NotifyChange()
@@ -333,6 +335,11 @@ local function GetOption(key)
     local db = GetDB()
     if not db then return nil end
     return db[key]
+end
+
+-- The Normal Distance is the baseline of Combat Zoom AND Mount Zoom.
+local function SmartZoomEnabled()
+    return (GetOption("autoCombatZoom") or GetOption("autoMountZoom")) and true or false
 end
 
 local function GetForeverFogDefault(key, fallback)
@@ -1367,13 +1374,13 @@ function Config:SetupOptions()
                         get = function() return GetPresetSelectValue("minZoomFactor") end,
                         set = function(_, value) SetPresetSelectValue("minZoomFactor", value) end,
                         order = 13,
-                        disabled = function() return not GetOption("autoCombatZoom") end,
+                        disabled = function() return not SmartZoomEnabled() end,
                     },
                     normalZoomPresetInfo = {
                         type = "description",
                         name = function() return BuildPresetStatusText("minZoomFactor") end,
                         order = 14,
-                        hidden = function() return not GetOption("autoCombatZoom") or IsPresetManual("minZoomFactor") end,
+                        hidden = function() return not SmartZoomEnabled() or IsPresetManual("minZoomFactor") end,
                     },
                     combatPresetHeader = {
                         type = "header",
@@ -1540,7 +1547,7 @@ function Config:SetupOptions()
                         get = function() return GetOption("minZoomFactor") end,
                         set = function(_, val) SetOption("minZoomFactor", val) end,
                         order = 44,
-                        disabled = function() return not GetOption("autoCombatZoom") or IsManualControlLocked("minZoomFactor") end,
+                        disabled = function() return not SmartZoomEnabled() or IsManualControlLocked("minZoomFactor") end,
                     },
                     mountHeader = { type = "header", name = L["MOUNT_SETTINGS_HEADER"], order = 60 },
                     autoMountZoom = {

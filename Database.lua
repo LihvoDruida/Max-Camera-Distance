@@ -686,6 +686,20 @@ function Database:ApplyMigrations(profile)
     -- Normalize booleans in case SavedVariables contain stale numeric/string values.
     profile.autoCombatZoom = NormalizeBoolean(profile.autoCombatZoom, PROFILE_DEFAULTS.autoCombatZoom)
     profile.autoMountZoom = NormalizeBoolean(profile.autoMountZoom, PROFILE_DEFAULTS.autoMountZoom)
+    -- Mount Zoom alone used to return to the Max Distance instead of the
+    -- Normal Distance (which was greyed out without Combat Zoom). Runs once
+    -- per profile: a profile that relied on that keeps exactly its old
+    -- camera, now with an editable Normal Distance.
+    if not rawget(profile, "normalDistanceForMountZoom") then
+        profile.normalDistanceForMountZoom = true
+        if profile.autoMountZoom and not profile.autoCombatZoom then
+            profile.minZoomFactor = profile.maxZoomFactor
+            -- "Game Default" means the client maximum for Max Distance but
+            -- 20 yards for the Normal Distance.
+            profile.normalZoomPreset = (profile.manualMaxPreset == "client_default")
+                and "max" or profile.manualMaxPreset
+        end
+    end
     profile.smartZoomLimitsMaxDistance = NormalizeBoolean(profile.smartZoomLimitsMaxDistance, PROFILE_DEFAULTS.smartZoomLimitsMaxDistance)
     profile.dragonRacingRaceFirstPerson = NormalizeBoolean(profile.dragonRacingRaceFirstPerson, PROFILE_DEFAULTS.dragonRacingRaceFirstPerson)
     if not Compat.SupportsSkyriding() then
