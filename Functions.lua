@@ -231,9 +231,10 @@ local ZOOM_STATE_NONE = ZOOM_STATE_NORMAL
 Functions.ZOOM_STATE_INDOOR = "indoor"
 Functions.ZOOM_STATE_INTERACTION = "interaction"
 Functions.ZOOM_STATE_HOUSE = "house"
+Functions.ZOOM_STATE_CITY = "city"
 function Functions.IsCalmState(state)
     return state == ZOOM_STATE_NORMAL or state == Functions.ZOOM_STATE_INDOOR
-        or state == Functions.ZOOM_STATE_HOUSE
+        or state == Functions.ZOOM_STATE_HOUSE or state == Functions.ZOOM_STATE_CITY
 end
 
 local currentZoomState = (CameraStateController and CameraStateController.GetState and CameraStateController:GetState()) or ZOOM_STATE_NORMAL
@@ -730,6 +731,7 @@ local function SanitizeRuntimeProfile(db)
     db.indoorReturnDelay = ClampNumber(db.indoorReturnDelay, 0, 10) or 1.5
     db.interactionZoomFactor = ClampNumber(db.interactionZoomFactor, 1, maxYards) or 8
     db.houseZoomFactor = ClampNumber(db.houseZoomFactor, 1, maxYards) or 10
+    db.cityZoomFactor = ClampNumber(db.cityZoomFactor, 1, maxYards) or 20
     db.cameraIndirectOffset = ClampNumber(db.cameraIndirectOffset, 0, 10) or GetIndirectOffsetDefault()
     if IS_FOREVER then
         local envDefaults = defaults and defaults.FOREVER_ENVIRONMENT
@@ -2092,6 +2094,11 @@ local LAZY_SIGNALS = {
         if type(housing) ~= "table" then return false end
         return SafeBoolCall(housing.IsInsideHouse)
     end,
+    -- Rested areas: capital cities and inns (every client has IsResting).
+    cityZoomActive = function(db)
+        if not (db and db.cityZoom) then return false end
+        return SafeBoolCall(_G.IsResting)
+    end,
     indoorZoomActive = function(db, s)
         if not (db and db.indoorZoom) or not s.isIndoors then return false end
         if db.indoorZoomInInstances then return true end
@@ -2268,6 +2275,8 @@ local function ResolveZoomTarget(db, includeDiagnostics)
         state = Functions.ZOOM_STATE_HOUSE
     elseif db and signals.indoorZoomActive then
         state = Functions.ZOOM_STATE_INDOOR
+    elseif db and signals.cityZoomActive then
+        state = Functions.ZOOM_STATE_CITY
     end
 
     local targetYards, targetDistanceKey, targetSourceType, targetPresetId
@@ -2313,6 +2322,11 @@ local function ResolveZoomTarget(db, includeDiagnostics)
     elseif state == Functions.ZOOM_STATE_HOUSE then
         targetDistanceKey = "houseZoomFactor"
         targetYards = NormalizeTargetYards(db.houseZoomFactor or 10)
+        targetSourceType = "manual"
+        targetPresetId = "manual"
+    elseif state == Functions.ZOOM_STATE_CITY then
+        targetDistanceKey = "cityZoomFactor"
+        targetYards = NormalizeTargetYards(db.cityZoomFactor or 20)
         targetSourceType = "manual"
         targetPresetId = "manual"
     elseif state == Functions.ZOOM_STATE_INDOOR then
@@ -3484,6 +3498,8 @@ function Functions:ShouldApplyOptionImmediately(key)
 
     if key == "houseZoomFactor" then
         return state == Functions.ZOOM_STATE_HOUSE
+    elseif key == "cityZoomFactor" then
+        return state == Functions.ZOOM_STATE_CITY
     elseif key == "interactionZoomFactor" then
         return state == Functions.ZOOM_STATE_INTERACTION
     elseif key == "indoorZoomFactor" then

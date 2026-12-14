@@ -704,6 +704,12 @@ eventHandlers.HOUSE_PLOT_ENTERED = OnHousingChanged
 eventHandlers.HOUSE_PLOT_EXITED = OnHousingChanged
 eventHandlers.HOUSE_EDITOR_MODE_CHANGED = OnHousingChanged
 
+-- Entering or leaving a city / inn (rested area).
+eventHandlers.PLAYER_UPDATE_RESTING = function(event)
+    local db = ns.Database and ns.Database.db and ns.Database.db.profile
+    if db and db.cityZoom then RequestSmartUpdate(event) end
+end
+
 -- NPC windows (merchant, quest giver, bank, mail...). The type filter lives in
 -- Functions so the same list drives the event and the tests.
 eventHandlers.PLAYER_INTERACTION_MANAGER_FRAME_SHOW = function(event, interactionType)

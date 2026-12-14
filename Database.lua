@@ -263,6 +263,8 @@ local PROFILE_DEFAULTS = {
     -- Player housing interior distance (Retail; Smart Zoom must be on).
     houseZoom = false,
     houseZoomFactor = 10,
+    cityZoom = false,
+    cityZoomFactor = 20,
 
     -- Per-activity combat distances and return delays are generated from
     -- ns.Contexts.DEFINITIONS just below, so the taxonomy lives in exactly one
@@ -589,8 +591,9 @@ function Database:ApplyMigrations(profile)
     profile.indoorZoomFactor = Clamp(tonumber(profile.indoorZoomFactor) or PROFILE_DEFAULTS.indoorZoomFactor, 1, MAX_YARDS)
     profile.indoorReturnDelay = Clamp(tonumber(profile.indoorReturnDelay) or PROFILE_DEFAULTS.indoorReturnDelay, 0, 10)
     profile.houseZoomFactor = Clamp(tonumber(profile.houseZoomFactor) or PROFILE_DEFAULTS.houseZoomFactor, 1, MAX_YARDS)
+    profile.cityZoomFactor = Clamp(tonumber(profile.cityZoomFactor) or PROFILE_DEFAULTS.cityZoomFactor, 1, MAX_YARDS)
     profile.interactionZoomFactor = Clamp(tonumber(profile.interactionZoomFactor) or PROFILE_DEFAULTS.interactionZoomFactor, 1, MAX_YARDS)
-    for _, key in ipairs({ "mountZoomOnTaxi", "mountZoomInVehicle", "indoorZoom", "indoorZoomInInstances", "interactionZoom", "houseZoom" }) do
+    for _, key in ipairs({ "mountZoomOnTaxi", "mountZoomInVehicle", "indoorZoom", "indoorZoomInInstances", "interactionZoom", "houseZoom", "cityZoom" }) do
         profile[key] = NormalizeBoolean(profile[key], PROFILE_DEFAULTS[key])
     end
     -- Per-activity return delays are clamped in the Contexts loop above.
