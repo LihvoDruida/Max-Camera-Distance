@@ -1,0 +1,221 @@
+-- Situational zoom: flight paths / vehicles use the mount distance, indoors
+-- has its own calm state with a doorway return delay, and the held "peek"
+-- binding looks out to the maximum and restores the previous zoom.
+local stub = dofile("tests/wow_stub.lua")
+_G.CreateFrame = stub.CreateFrame
+_G.UIParent = CreateFrame()
+_G.WOW_PROJECT_MAINLINE = 1
+_G.UnitName = function() return "Tester" end
+_G.GetRealmName = function() return "Realm" end
+_G.UnitClass = function() return "Warrior", "WARRIOR" end
+local now = 100
+_G.GetTime = function() return now end
+local world = { mounted = false, taxi = false, vehicle = false, indoors = false, instance = false, combat = false }
+local zoom = 15
+_G.UnitIsAFK = function() return false end
+_G.IsMounted = function() return world.mounted end
+_G.UnitOnTaxi = function() return world.taxi end
+_G.UnitInVehicle = function() return world.vehicle end
+_G.IsIndoors = function() return world.indoors end
+_G.UnitAffectingCombat = function() return world.combat end
+_G.InCombatLockdown = function() return world.combat end
+_G.GetCameraZoom = function() return zoom end
+_G.IsInInstance = function()
+    if world.instance then return true, "party" end
+    return false, "none"
+end
+
+-- Timers run only when flushed with a clock: a return delay must really wait.
+local timers = {}
+_G.C_Timer = {
+    After = function(delay, callback) timers[#timers + 1] = { at = now + (delay or 0), fn = callback } end,
+    NewTimer = function(delay, callback)
+        local timer = { cancelled = false }
+        function timer:Cancel() self.cancelled = true end
+        timers[#timers + 1] = { at = now + (delay or 0), fn = function() if not timer.cancelled then callback() end end }
+        return timer
+    end,
+}
+local function advance(seconds)
+    now = now + (seconds or 0)
+    for _ = 1, 6 do
+        local due, rest = {}, {}
+        for _, t in ipairs(timers) do
+            if t.at <= now then due[#due + 1] = t else rest[#rest + 1] = t end
+        end
+        timers = rest
+        if #due == 0 then break end
+        for _, t in ipairs(due) do t.fn() end
+    end
+end
+
+local camera = {
+    StopZooming = function() end,
+    SetZoomUsingCVar = function(_, target) zoom = target end,
+}
+_G.LibStub = function(name)
+    if name == "MaxCameraDistance-LibCamera-1.0" then return camera end
+end
+_G.C_MountJournal = {
+    GetMountIDs = function() return { 1 } end,
+    GetMountInfoByID = function() return "Test Mount", 1, nil, world.mounted end,
+    GetMountInfoExtraByID = function() return nil, nil, nil, nil, 230 end,
+}
+_G.C_UnitAuras = { GetPlayerAuraBySpellID = function() return nil end }
+
+_G.WOW_PROJECT_ID = 1
+_G.GetBuildInfo = function() return "12.1.7", "71423", "2026", 120107 end
+stub.InstallCVars({ cameraDistanceMaxZoomFactor = 2.6, cameraDistanceMax = 39, cameraZoomSpeed = 20 })
+_G.MaxCameraDistanceDB = { global = {} }
+local ns = {}
+for _, file in ipairs({ "Compat.lua", "Contexts.lua", "Database.lua", "CameraStateController.lua", "Functions.lua" }) do
+    assert(loadfile(file))("Max_Camera_Distance", ns)
+end
+local f, db = ns.Functions, ns.Database:GetDefaultProfile()
+ns.Database.db = { profile = db }
+
+-- Defaults: taxi on, vehicle and indoor off (opt-in), sane distances.
+assert(db.mountZoomOnTaxi == true and db.mountZoomInVehicle == false, "taxi/vehicle defaults changed")
+assert(db.indoorZoom == false and db.indoorZoomInInstances == false, "indoor must be opt-in")
+assert(db.indoorZoomFactor == 12 and db.indoorReturnDelay == 1.5, "indoor defaults changed")
+
+db.autoCombatZoom, db.autoMountZoom = true, true
+db.minZoomFactor, db.mountZoomFactor, db.maxZoomFactor = 15, 35, 39
+db.zoomRestoreSetting = "never"
+db.zoomTransitionTime = 0
+db.dismountDelay = 0
+f:AdjustCamera(true); advance(0)
+
+local function evaluate(label, seconds)
+    f:InvalidateMountCache(); f:InvalidateRuntimeCaches()
+    f:UpdateSmartZoomState(label); advance(seconds or 0)
+    return zoom
+end
+local function stateOf()
+    return ns.CameraStateController:GetState()
+end
+local function reset()
+    for k in pairs(world) do world[k] = false end
+    db.indoorZoom, db.indoorZoomInInstances = false, false
+    db.mountZoomOnTaxi, db.mountZoomInVehicle = true, false
+    evaluate("reset", 20)
+    assert(zoom == 15, "reset did not return to the normal distance (" .. tostring(zoom) .. ")")
+end
+
+-- 1. Flight path uses the mount distance and returns on landing.
+reset()
+world.taxi = true
+assert(evaluate("taxi") == 35 and stateOf() == "mount", "flight path did not use the mount distance")
+world.taxi = false
+assert(evaluate("land") == 15, "landing did not return to normal")
+
+-- 2. Taxi option off, or Mount Zoom off: no change.
+reset()
+db.mountZoomOnTaxi = false
+world.taxi = true
+assert(evaluate("taxi_off") == 15, "disabled taxi option still zoomed")
+db.mountZoomOnTaxi = true
+db.autoMountZoom = false
+assert(evaluate("mount_off") == 15, "taxi zoom ignored the Mount Zoom master switch")
+db.autoMountZoom = true
+
+-- 3. Vehicles are opt-in.
+reset()
+world.vehicle = true
+assert(evaluate("vehicle_default") == 15, "vehicle zoom is not opt-in")
+db.mountZoomInVehicle = true
+assert(evaluate("vehicle_on") == 35, "vehicle option did not use the mount distance")
+
+-- 4. Indoors: own distance, instant in, delayed out (doorway hysteresis).
+reset()
+db.indoorZoom = true
+world.indoors = true
+assert(evaluate("enter") == 12 and stateOf() == "indoor", "indoor distance did not apply on entry")
+world.indoors = false
+assert(evaluate("exit_now", 0.5) == 12, "leaving indoors did not wait for the return delay")
+advance(1.2)
+assert(zoom == 15 and stateOf() == "normal", "indoor return did not finish after the delay")
+
+-- 5. Walking back in during the delay cancels the pending return.
+world.indoors = true
+evaluate("enter_again")
+world.indoors = false
+evaluate("exit_again", 0.5)
+world.indoors = true
+evaluate("back_in", 3)
+assert(zoom == 12 and stateOf() == "indoor", "a stale indoor return fired after walking back in")
+
+-- 6. Combat indoors: combat wins, and leaving combat returns to the indoor
+--    distance after the combat return delay, not instantly.
+reset()
+db.indoorZoom = true
+world.indoors = true
+evaluate("indoor_pre")
+world.combat = true
+local combatYards = evaluate("pull")
+assert(stateOf() == "combat" and combatYards ~= 12, "combat did not take priority indoors")
+world.combat = false
+local delay = tonumber(db.worldCombatReturnDelay) or 0
+if delay > 0 then
+    assert(evaluate("drop", 0) == combatYards, "combat return skipped its delay because the target was indoor")
+    advance(delay + 0.2)
+else
+    evaluate("drop", 0.2)
+end
+assert(zoom == 12 and stateOf() == "indoor", "combat did not return to the indoor distance")
+
+-- 7. Instances are excluded unless enabled.
+reset()
+db.indoorZoom = true
+world.indoors, world.instance = true, true
+assert(evaluate("dungeon") == 15, "indoor distance applied in an instance by default")
+db.indoorZoomInInstances = true
+assert(evaluate("dungeon_on") == 12, "indoor distance ignored the instance option")
+
+-- 8. Indoor needs Smart Zoom; the poller is shown only while it can matter.
+reset()
+db.indoorZoom = true
+f:RefreshIndoorWatch(db)
+assert(f._indoorWatch and f._indoorWatch:IsShown(), "indoor poller not running with the option on")
+db.indoorZoom = false
+f:RefreshIndoorWatch(db)
+assert(not f._indoorWatch:IsShown(), "indoor poller kept running with the option off")
+
+-- 9. Peek: hold to max, Smart Zoom paused, release restores the zoom.
+reset()
+zoom = 15
+assert(f:BeginPeek(), "peek did not start")
+advance(0)
+assert(zoom == 39 and f:IsPeekActive(), "peek did not look out to the maximum")
+world.mounted = true
+evaluate("event_during_peek")
+assert(zoom == 39, "Smart Zoom moved the camera during a peek")
+world.mounted = false
+assert(f:EndPeek(), "peek did not end")
+advance(0.2)
+assert(zoom == 15 and not f:IsPeekActive(), "peek release did not restore the previous zoom")
+
+-- 10. A state change during the peek wins after release.
+zoom = 15
+f:BeginPeek(); advance(0)
+world.mounted = true
+f:EndPeek(); advance(0)
+f:InvalidateMountCache(); f:InvalidateRuntimeCaches()
+f:UpdateSmartZoomState("after_peek"); advance(0.2)
+assert(zoom == 35, "the mount that started during a peek was not applied after release")
+
+-- 11. Slash command, bindings and events are wired.
+local core = assert(io.open("Core.lua")):read("*a")
+local bindings = assert(io.open("Bindings.xml")):read("*a")
+local functions = assert(io.open("Functions.lua")):read("*a")
+for _, name in ipairs({ "MAXCAMDIST_PEEK", "MAXCAMDIST_TOGGLE_COMBAT_ZOOM", "MAXCAMDIST_TOGGLE_MOUNT_ZOOM" }) do
+    assert(bindings:find('name="' .. name .. '"', 1, true), "binding missing: " .. name)
+    assert(core:find("BINDING_NAME_" .. name, 1, true), "binding label missing: " .. name)
+end
+assert(bindings:find('runOnUp="true"', 1, true), "peek binding does not see key release")
+assert(functions:find('command == "peek"', 1, true), "slash command peek missing")
+for _, event in ipairs({ "ZONE_CHANGED", "ZONE_CHANGED_INDOORS" }) do
+    assert(core:find("eventHandlers." .. event .. " =", 1, true), "Core does not handle " .. event)
+end
+
+print("probe_situations: PASS (taxi, vehicle opt-in, indoor distance + doorway delay, combat return indoors, instances, poller, peek)")
