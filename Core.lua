@@ -650,6 +650,10 @@ eventHandlers.LOADING_SCREEN_DISABLED = function()
     if ns.Functions and ns.Functions.ClearInteractions then
         SafeCall(ns.Functions.ClearInteractions, "ClearInteractions", ns.Functions)
     end
+    -- The key release of a peek held through a loading screen can be lost.
+    if ns.Functions and ns.Functions.EndPeek then
+        SafeCall(ns.Functions.EndPeek, "EndPeek", ns.Functions)
+    end
     InvalidateMountCache()
     RequestShoulderRefresh()
     if ns.Functions and ns.Functions.ScheduleStabilizedUpdate then

@@ -2624,6 +2624,9 @@ local ExitAfkMode
 local function EnterAfkMode(db)
     if afkActive or not db then return end
     afkCamera.pendingToken = nil
+    -- AFK takes the camera over; a held peek would otherwise outlive it and
+    -- keep Smart Zoom paused after the player is back.
+    Functions._peek = nil
 
     Functions:InvalidateRuntimeCaches()
     ResolveOptionalLibs()
@@ -3888,7 +3891,8 @@ function Functions:IsPeekActive()
 end
 
 function Functions:BeginPeek()
-    if self._peek or afkActive then return false end
+    -- The house editor owns its camera; AFK owns the camera while it runs.
+    if self._peek or afkActive or self:IsHouseEditorActive() then return false end
     local db = DB()
     if not db then return false end
     local maxYards = NormalizeTargetYards(nil)

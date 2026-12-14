@@ -264,6 +264,14 @@ assert(evaluate("editor") == 10 and f:IsHouseEditorActive(), "Smart Zoom moved t
 world.editor, world.combat = false, false
 world.house, world.indoors = false, false
 assert(evaluate("editor_closed", 20) == 15, "Smart Zoom did not catch up after the editor closed")
+-- The house editor owns its camera: no peek while it is open.
+world.editor = true
+assert(not f:BeginPeek() and not f:IsPeekActive(), "peek moved the house editor camera")
+world.editor = false
+-- A peek held through a loading screen does not leave Smart Zoom paused.
+f:BeginPeek(); advance(0)
+f:EndPeek(); advance(0)
+assert(not f:IsPeekActive(), "peek still active after release")
 db.houseZoom = false
 reset()
 
@@ -302,6 +310,8 @@ for _, name in ipairs({ "MAXCAMDIST_PEEK", "MAXCAMDIST_TOGGLE_COMBAT_ZOOM", "MAX
 end
 assert(bindings:find('runOnUp="true"', 1, true), "peek binding does not see key release")
 assert(functions:find('command == "peek"', 1, true), "slash command peek missing")
+assert(core:find("SafeCall(ns.Functions.EndPeek", 1, true), "loading screen does not end a held peek")
+assert(functions:find("Functions._peek = nil", 1, true), "AFK does not clear a held peek")
 for _, event in ipairs({ "ZONE_CHANGED", "ZONE_CHANGED_INDOORS",
     "PLAYER_INTERACTION_MANAGER_FRAME_SHOW", "PLAYER_INTERACTION_MANAGER_FRAME_HIDE",
     "HOUSE_PLOT_ENTERED", "HOUSE_PLOT_EXITED", "HOUSE_EDITOR_MODE_CHANGED", "PLAYER_UPDATE_RESTING" }) do
