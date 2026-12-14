@@ -246,6 +246,15 @@ local PROFILE_DEFAULTS = {
     combatZoomOnThreat = true,
     combatZoomOnEncounter = true, -- boss encounters keep their pre-option effect
     mountZoomFactor = MAX_YARDS,
+    -- Taxi flights and vehicles reuse the mount distance (Mount Zoom must be on).
+    mountZoomOnTaxi = true,
+    mountZoomInVehicle = false,
+
+    -- Indoor distance: caves and buildings outside combat (Smart Zoom must be on).
+    indoorZoom = false,
+    indoorZoomFactor = 12,
+    indoorZoomInInstances = false,
+    indoorReturnDelay = 1.5,
 
     -- Per-activity combat distances and return delays are generated from
     -- ns.Contexts.DEFINITIONS just below, so the taxonomy lives in exactly one
@@ -569,6 +578,11 @@ function Database:ApplyMigrations(profile)
     profile.moveViewDistance = Clamp(tonumber(profile.moveViewDistance) or defaultMoveSpeed, 20, 50)
     profile.zoomTransitionTime = Clamp(tonumber(profile.zoomTransitionTime) or 0.5, 0, 2)
     profile.dismountDelay = Clamp(tonumber(profile.dismountDelay) or 0, 0, 10)
+    profile.indoorZoomFactor = Clamp(tonumber(profile.indoorZoomFactor) or PROFILE_DEFAULTS.indoorZoomFactor, 1, MAX_YARDS)
+    profile.indoorReturnDelay = Clamp(tonumber(profile.indoorReturnDelay) or PROFILE_DEFAULTS.indoorReturnDelay, 0, 10)
+    for _, key in ipairs({ "mountZoomOnTaxi", "mountZoomInVehicle", "indoorZoom", "indoorZoomInInstances" }) do
+        profile[key] = NormalizeBoolean(profile[key], PROFILE_DEFAULTS[key])
+    end
     -- Per-activity return delays are clamped in the Contexts loop above.
     profile.cameraYawMoveSpeed = Clamp(tonumber(profile.cameraYawMoveSpeed) or defaultYaw, 1, 360)
     profile.cameraPitchMoveSpeed = Clamp(tonumber(profile.cameraPitchMoveSpeed) or defaultPitch, 1, 360)
