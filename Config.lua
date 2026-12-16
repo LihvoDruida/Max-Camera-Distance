@@ -518,6 +518,7 @@ local function PendingReturnText(snapshot)
     local delayText = (snapshot.pendingReturnKind == "mount" and (L["STATUS_RETURN_KIND_MOUNT"] or "Mount Return"))
         or (snapshot.pendingReturnKind == "indoor" and (L["STATUS_RETURN_KIND_INDOOR"] or "Indoor Return"))
         or (snapshot.pendingReturnKind == "city" and (L["STATUS_RETURN_KIND_CITY"] or "City Return"))
+        or (snapshot.pendingReturnKind == "interaction" and (L["STATUS_RETURN_KIND_INTERACTION"] or "NPC Window Return"))
         or (L["STATUS_RETURN_KIND_COMBAT"] or "Combat Return")
     return string.format(
         L["STATUS_PENDING_RETURN_ACTIVE"] or "%s: %s, %.1fs remaining (total %.1fs).",

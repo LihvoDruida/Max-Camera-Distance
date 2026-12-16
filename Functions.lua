@@ -3837,6 +3837,13 @@ function Functions:UpdateSmartZoomState(event)
         elseif previousState == ZOOM_STATE_MOUNT then
             returnKind = "mount"
             delay = db.dismountDelay or 0
+        elseif previousState == Functions.ZOOM_STATE_INTERACTION then
+            -- One NPC window handing over to the next (gossip -> merchant,
+            -- gossip -> quest) closes the first a server round trip before
+            -- the second opens. Returning at once pumped the camera out and
+            -- back in on every hand-over.
+            returnKind = "interaction"
+            delay = Functions.INTERACTION_RETURN_DELAY or 0
         elseif not Functions.IsCalmStepDown(previousState, newState) then
             -- Moving to a closer calm place (into an inn, a house) is instant.
             delay = 0
@@ -4055,6 +4062,9 @@ end
 -- zoom and the post-combat return never applied again until a loading screen.
 -- The open set is therefore re-checked against the client itself.
 Functions.INTERACTION_POLL_SECONDS = 0.5
+-- Grace period before the camera leaves the interaction distance, so a window
+-- replaced by another (server round trip in between) keeps the camera still.
+Functions.INTERACTION_RETURN_DELAY = 0.6
 Functions.INTERACTION_FAMILIES = { [8] = "bank", [67] = "bank", [68] = "bank" }
 
 -- true/false when the client can tell, nil when it cannot.
@@ -4105,20 +4115,30 @@ function Functions:ValidateInteractions(notify)
 end
 
 -- Low-frequency watchdog, only while something is open (no idle cost).
+-- `_interactionWatchRunning` holds the token of the live watch. A watch is
+-- alive only while that token is still current: ValidateInteractions and
+-- ClearInteractions retire it by bumping the token. A plain boolean used to
+-- stay true after the set emptied inside ValidateInteractions (a new window
+-- replacing an old one without its HIDE: gossip -> quest, a window reopened),
+-- so the SHOW that followed found "a watch running", started none, and the
+-- retired tick then stopped. With no watchdog left, a lost HIDE kept the
+-- camera at the interaction distance until some unrelated event.
 function Functions:EnsureInteractionWatch()
-    if next(self._interactionOpen) == nil or self._interactionWatchRunning then return end
+    if next(self._interactionOpen) == nil then return end
+    local running = self._interactionWatchRunning
+    if running and running == self._interactionWatchToken then return end
     if not (C_Timer and C_Timer.After) then return end
-    self._interactionWatchRunning = true
     local token = (self._interactionWatchToken or 0) + 1
     self._interactionWatchToken = token
+    self._interactionWatchRunning = token
     local function tick()
-        if self._interactionWatchToken ~= token or next(self._interactionOpen) == nil then
-            self._interactionWatchRunning = false
-            return
+        -- Retired: a newer watch (or none) owns the flag now; leave it alone.
+        if self._interactionWatchToken ~= token then return end
+        if next(self._interactionOpen) ~= nil then
+            self:ValidateInteractions(true)
         end
-        self:ValidateInteractions(true)
-        if next(self._interactionOpen) == nil then
-            self._interactionWatchRunning = false
+        if self._interactionWatchToken ~= token or next(self._interactionOpen) == nil then
+            if self._interactionWatchRunning == token then self._interactionWatchRunning = false end
             return
         end
         C_Timer.After(self.INTERACTION_POLL_SECONDS, tick)
@@ -4130,9 +4150,14 @@ function Functions:IsInteractionActive()
     if next(self._interactionOpen) == nil then return false end
     -- Resolve against the client when the last check is stale, so a closed
     -- window never decides the camera state, even between watchdog ticks.
+    -- Callers outside the camera pass (status snapshot, options panel, option
+    -- checks) used to drop a closed window here silently: the watchdog then
+    -- saw nothing left to change and no pass ever ran, so the camera stayed at
+    -- the interaction distance. A change always queues a pass now (inside a
+    -- pass it only costs one routine re-check on the next frame).
     local now = GetTime and GetTime() or 0
     if not self._interactionCheckedAt or now - self._interactionCheckedAt >= 0.2 then
-        self:ValidateInteractions(false)
+        self:ValidateInteractions(true)
     end
     return next(self._interactionOpen) ~= nil
 end
@@ -4165,6 +4190,12 @@ function Functions:OnInteractionFrame(shown, interactionType)
         for key in pairs(open) do
             if self.INTERACTION_FAMILIES[key] == family then open[key] = nil; changed = true end
         end
+    end
+    -- The other windows may have closed with it (walking away closes them
+    -- all, often with a single HIDE): re-check them now instead of keeping
+    -- the camera close until the next watchdog tick.
+    if changed and next(open) ~= nil then
+        self:ValidateInteractions(false)
     end
     -- Unknown, nil or secret payload, or a type we never saw open: something
     -- closed, so ask the client what is still open. If it cannot tell and the

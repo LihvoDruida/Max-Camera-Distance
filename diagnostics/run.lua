@@ -514,13 +514,67 @@ local INTERACTION_CASES = {
     { "death while talking", function(s)
         s:OpenInteraction(5); s:Advance(2); s.world.dead = true; s:CloseInteraction(5, { event = false })
         s:Fire("PLAYER_DEAD"); s:Advance(2); s.world.dead = false; s:Fire("PLAYER_ALIVE") end },
+    -- A window replaced without its HIDE empties the open set inside the
+    -- re-check; the watchdog used to die there, and the next lost HIDE kept
+    -- the camera close for good.
+    { "gossip -> quest, both HIDEs lost", function(s)
+        s:OpenInteraction(3); s:Advance(2); s:CloseInteraction(3, { event = false }); s:OpenInteraction(4); s:Advance(2)
+        s:CloseInteraction(4, { event = false }) end },
+    { "window reopened, then HIDE lost", function(s)
+        s:OpenInteraction(5); s:Advance(1); s:CloseInteraction(5, { event = false }); s:OpenInteraction(5); s:Advance(2)
+        s:CloseInteraction(5, { event = false }) end },
+    -- The status snapshot (options panel, /mcd status) re-checks the windows
+    -- too. A close it found used to be dropped without a camera pass.
+    { "status read right after a lost HIDE", function(s)
+        s:OpenInteraction(5); s:Advance(2); s:CloseInteraction(5, { event = false })
+        for _ = 1, 12 do s:Step(0.05); s.ns.Functions:GetStatusSnapshot() end end },
+    { "walking away closes two windows with one HIDE", function(s)
+        s:OpenInteraction(3); s:OpenInteraction(5); s:Advance(2); s:CloseInteraction(3, { event = false })
+        s:CloseInteraction(5) end },
     { "loading screen while talking", function(s)
         s:OpenInteraction(5); s:Advance(2); s:CloseInteraction(5, { event = false }); s:EnterInstance("party", 1)
         s:Advance(2); s:LeaveInstance() end },
 }
 
+-- One window handing over to the next (gossip -> merchant/quest) after a
+-- server round trip: the camera must not pump out and back in.
+local function CheckInteractionHandOver(fl, mode, extra)
+    for _, gap in ipairs({ 0.05, 0.3, 0.5 }) do
+        local label = ("[hand-over after %.2fs] %s/%s"):format(gap, fl, mode)
+        local ok, err = pcall(function()
+            local o = { cvarDelivery = mode, restricted = Emu.FLAVORS[fl].modern }
+            for k, x in pairs(extra or {}) do o[k] = x end
+            local sim = NewSim(fl, o)
+            sim:SetOption("autoCombatZoom", true)
+            sim:SetOption("autoMountZoom", true)
+            sim:SetOption("interactionZoom", true)
+            sim:SetOption("interactionZoomFactor", 8)
+            sim:Advance(6)
+            local base = sim:Zoom()
+            sim:OpenInteraction(3); sim:Advance(3)
+            sim:CloseInteraction(3)
+            local peak = sim:Zoom()
+            for _ = 1, math.floor(gap / 0.05 + 0.5) do sim:Step(0.05); peak = math.max(peak, sim:Zoom()) end
+            sim:OpenInteraction(5)
+            for _ = 1, 40 do sim:Step(0.05); peak = math.max(peak, sim:Zoom()) end
+            Check(near(peak, 8, 0.3), label .. ": camera holds still between the windows", ("peak=%.2f"):format(peak))
+            sim:CloseInteraction(5); sim:Advance(6)
+            Check(near(sim:Zoom(), base, 0.6), label .. ": camera returns after the last window",
+                ("zoom=%.2f base=%.2f"):format(sim:Zoom(), base))
+            SettledInvariants(sim, label)
+        end)
+        Check(ok, label .. ": case ran to completion", err)
+    end
+end
+
 local function RunInteractions()
     Suite("interactions", "Вікна NPC: відкриття, автоматичне закриття, втрачені/чужі/secret події HIDE")
+    for _, fl in ipairs(Emu.FLAVOR_ORDER) do
+        for _, mode in ipairs(DELIVERY) do
+            CheckInteractionHandOver(fl, mode)
+            CheckInteractionHandOver(fl, mode, { noInteractionManager = true })
+        end
+    end
     local variants = {
         { name = "api", extra = {} },
         { name = "no-api", extra = { noInteractionManager = true } },
