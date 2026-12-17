@@ -104,6 +104,13 @@ local PLAYER_ONLY_EVENTS = {
     UNIT_ENTERED_VEHICLE = true,
     UNIT_EXITING_VEHICLE = true,
     UNIT_EXITED_VEHICLE = true,
+    UNIT_SPELLCAST_START = true,
+    UNIT_SPELLCAST_STOP = true,
+    UNIT_SPELLCAST_FAILED = true,
+    UNIT_SPELLCAST_INTERRUPTED = true,
+    UNIT_SPELLCAST_SUCCEEDED = true,
+    UNIT_SPELLCAST_CHANNEL_START = true,
+    UNIT_SPELLCAST_CHANNEL_STOP = true,
 }
 
 local function SafeRegisterEvent(targetFrame, eventName)
@@ -765,6 +772,19 @@ eventHandlers.PLAYER_INTERACTION_MANAGER_FRAME_HIDE = function(event, interactio
     end
 end
 eventHandlers.ZONE_CHANGED_INDOORS = OnSubZoneChanged
+
+-- Hearthstone/teleport casts and Fishing (Teleport and Fishing distances).
+local function OnPlayerCast(event, unit, _, spellID)
+    if unit ~= "player" then return end
+    if ns.Functions and ns.Functions.OnPlayerCastEvent then
+        SafeCall(ns.Functions.OnPlayerCastEvent, "OnPlayerCastEvent", ns.Functions, event, spellID)
+    end
+end
+for _, castEvent in ipairs({ "UNIT_SPELLCAST_START", "UNIT_SPELLCAST_STOP", "UNIT_SPELLCAST_FAILED",
+    "UNIT_SPELLCAST_INTERRUPTED", "UNIT_SPELLCAST_SUCCEEDED",
+    "UNIT_SPELLCAST_CHANNEL_START", "UNIT_SPELLCAST_CHANNEL_STOP" }) do
+    eventHandlers[castEvent] = OnPlayerCast
+end
 eventHandlers.PLAYER_DIFFICULTY_CHANGED = WorldRefresh
 
 if USES_MODERN_API then

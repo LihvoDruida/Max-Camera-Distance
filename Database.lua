@@ -260,6 +260,14 @@ local PROFILE_DEFAULTS = {
     interactionZoom = false,
     interactionZoomFactor = 8,
 
+    -- Hearthstone/teleport cast and Fishing, as DynamicCam's situations
+    -- (Smart Zoom must be on).
+    teleportZoom = false,
+    teleportZoomFactor = 6,
+    fishingZoom = false,
+    fishingZoomFactor = 12,
+    fishingReturnDelay = 1,
+
     -- Player housing interior distance (Retail; Smart Zoom must be on).
     houseZoom = false,
     houseZoomFactor = 10,
@@ -595,7 +603,10 @@ function Database:ApplyMigrations(profile)
     profile.cityZoomFactor = Clamp(tonumber(profile.cityZoomFactor) or PROFILE_DEFAULTS.cityZoomFactor, 1, MAX_YARDS)
     profile.cityReturnDelay = Clamp(tonumber(profile.cityReturnDelay) or PROFILE_DEFAULTS.cityReturnDelay, 0, 10)
     profile.interactionZoomFactor = Clamp(tonumber(profile.interactionZoomFactor) or PROFILE_DEFAULTS.interactionZoomFactor, 1, MAX_YARDS)
-    for _, key in ipairs({ "mountZoomOnTaxi", "mountZoomInVehicle", "indoorZoom", "indoorZoomInInstances", "interactionZoom", "houseZoom", "cityZoom" }) do
+    profile.teleportZoomFactor = Clamp(tonumber(profile.teleportZoomFactor) or PROFILE_DEFAULTS.teleportZoomFactor, 1, MAX_YARDS)
+    profile.fishingZoomFactor = Clamp(tonumber(profile.fishingZoomFactor) or PROFILE_DEFAULTS.fishingZoomFactor, 1, MAX_YARDS)
+    profile.fishingReturnDelay = Clamp(tonumber(profile.fishingReturnDelay) or PROFILE_DEFAULTS.fishingReturnDelay, 0, 10)
+    for _, key in ipairs({ "mountZoomOnTaxi", "mountZoomInVehicle", "indoorZoom", "indoorZoomInInstances", "interactionZoom", "houseZoom", "cityZoom", "teleportZoom", "fishingZoom" }) do
         profile[key] = NormalizeBoolean(profile[key], PROFILE_DEFAULTS[key])
     end
     -- Per-activity return delays are clamped in the Contexts loop above.
