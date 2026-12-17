@@ -3740,7 +3740,15 @@ function Functions:UpdateSmartZoomState(event)
     local db = DB()
     Functions:RefreshIndoorWatch(db)
     if not db then return end
-    if not db.autoCombatZoom and not db.autoMountZoom then return end
+    if not db.autoCombatZoom and not db.autoMountZoom then
+        -- Smart Zoom was switched off while a peek, the barbershop or the
+        -- house editor held the camera: AdjustCamera skipped the switch to
+        -- manual mode then, so the next pass makes it.
+        if currentZoomState ~= ZOOM_STATE_MANUAL then
+            Functions:AdjustCamera(true, "manual_mode")
+        end
+        return
+    end
 
     Functions:EnsureGroupCombatWatch()
     Functions:PerfCount("cameraPasses")
@@ -4180,6 +4188,11 @@ function Functions:OnBarberShopClose(reason)
             else
                 cap = self:GetSmartZoomCapYards(db, stateTarget)
             end
+        elseif db then
+            -- Smart Zoom was switched off in the chair (key binding, options):
+            -- the manual mode switch the pause held back happens now, before
+            -- the distance comes back.
+            self:AdjustCamera(true, "barbershop")
         end
         if target then
             stateToken = stateToken + 1
