@@ -1391,8 +1391,6 @@ local function CancelTransition()
 
     if type(transitionTimer) == "table" and type(transitionTimer.Cancel) == "function" then
         pcall(function() transitionTimer:Cancel() end)
-    elseif C_Timer and C_Timer.CancelTimer then
-        pcall(C_Timer.CancelTimer, transitionTimer)
     end
 
     transitionTimer = nil
