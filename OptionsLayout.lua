@@ -76,7 +76,8 @@ function Layout:Apply(options)
         "interactionHeader", "interactionZoom", "interactionZoomFactor" }, 1)
     local casts = page("castSettings", "UI_CASTS_PAGE", 5.6)
     move(combat, casts, { "castHeader", "teleportZoom", "teleportZoomFactor",
-        "fishingHeader", "fishingZoom", "fishingZoomFactor", "fishingReturnDelay" }, 1)
+        "fishingHeader", "fishingZoom", "fishingZoomFactor", "fishingReturnDelay",
+        "swimHeader", "swimZoom", "swimZoomFactor", "swimReturnDelay" }, 1)
     combat.zoomRestoreSetting.order, combat.respectManualStateZoom.order = 15, 16
     if combat.smartZoomLimitsMaxDistance then combat.smartZoomLimitsMaxDistance.order = 17 end
     combat.zoomRestoreSetting.sorting = { "never", "adaptive", "always" }
