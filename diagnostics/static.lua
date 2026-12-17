@@ -104,7 +104,7 @@ MoveViewOutStart MoveViewOutStop MoveViewRightStart MoveViewRightStop MoveViewUp
 GetInstanceInfo GetNumGroupMembers GetNumSubgroupMembers GetShapeshiftForm GetShapeshiftFormInfo
 GetShapeshiftFormID IsEncounterInProgress IsFlying IsFalling IsSwimming IsSubmerged IsResting IsIndoors
 IsInGroup IsInInstance IsInRaid IsMounted UnitAffectingCombat UnitBuff UnitClass UnitExists UnitGUID
-UnitInVehicle UnitIsAFK UnitIsDead UnitIsDeadOrGhost UnitIsGhost UnitIsPVP UnitIsUnit UnitName UnitOnTaxi
+UnitInVehicle UnitIsAFK UnitIsDead UnitIsDeadOrGhost UnitIsGhost UnitIsPVP UnitIsUnit UnitName UnitOnTaxi UnitCastingInfo UnitChannelInfo C_Spell GetSpellInfo
 UnitRace UnitSex UnitThreatSituation UnitInRange
 ]]):gmatch("%S+") do KNOWN_GLOBALS[name] = true end
 -- Globals the addon is allowed to WRITE.

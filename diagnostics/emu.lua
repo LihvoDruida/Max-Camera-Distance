@@ -193,7 +193,9 @@ local RESTRICTED_ALWAYS_MODERN = set({ "SetPropagateKeyboardInput" })
 local COMMON_EVENTS = set({ "ADDON_LOADED", "VARIABLES_LOADED", "PLAYER_LOGIN", "PLAYER_LOGOUT",
     "PLAYER_ENTERING_WORLD", "PLAYER_REGEN_DISABLED", "PLAYER_REGEN_ENABLED", "PLAYER_DEAD", "PLAYER_ALIVE",
     "PLAYER_UNGHOST", "UPDATE_SHAPESHIFT_FORM", "UNIT_MODEL_CHANGED", "UNIT_AURA", "UNIT_ENTERING_VEHICLE",
-    "UNIT_ENTERED_VEHICLE", "UNIT_EXITING_VEHICLE", "UNIT_EXITED_VEHICLE", "LOADING_SCREEN_DISABLED",
+    "UNIT_ENTERED_VEHICLE", "UNIT_SPELLCAST_START", "UNIT_SPELLCAST_STOP", "UNIT_SPELLCAST_FAILED",
+    "UNIT_SPELLCAST_INTERRUPTED", "UNIT_SPELLCAST_SUCCEEDED", "UNIT_SPELLCAST_CHANNEL_START", "UNIT_SPELLCAST_CHANNEL_STOP",
+    "UNIT_EXITING_VEHICLE", "UNIT_EXITED_VEHICLE", "LOADING_SCREEN_DISABLED",
     "PLAYER_CONTROL_GAINED", "PLAYER_CONTROL_LOST", "UNIT_THREAT_SITUATION_UPDATE", "UNIT_FLAGS",
     "GROUP_ROSTER_UPDATE", "RAID_ROSTER_UPDATE", "ENCOUNTER_START", "ENCOUNTER_END", "ZONE_CHANGED_NEW_AREA",
     "ZONE_CHANGED", "ZONE_CHANGED_INDOORS", "PLAYER_UPDATE_RESTING", "PLAYER_INTERACTION_MANAGER_FRAME_SHOW",
@@ -802,6 +804,72 @@ function Emu.New(opts)
     env.UnitIsAFK = function() return W.afk end
     env.UnitInVehicle = function() return W.vehicle end
     env.UnitOnTaxi = function() return W.taxi end
+    -- ------------------------------------------------ spell casts
+    -- W.cast = { spellID, name, startMs, endMs } while casting;
+    -- W.channel = { spellID, name, startMs, endMs } while channelling.
+    -- On restricted clients W.secretCasts makes the cast data secret.
+    local SPELL_NAMES = { [7620] = "Fishing", [131474] = "Fishing", [131476] = "Fishing", [8690] = "Hearthstone" }
+    local function castValue(v)
+        if sim.restricted and W.secretCasts and v ~= nil then return Secret(v) end
+        return v
+    end
+    env.UnitCastingInfo = function(u)
+        local c = u == "player" and W.cast
+        if not c then return nil end
+        return castValue(c.name), castValue(c.name), 136243, castValue(c.startMs), castValue(c.endMs),
+            false, "Cast-1", false, castValue(c.spellID), nil, 0
+    end
+    env.UnitChannelInfo = function(u)
+        local c = u == "player" and W.channel
+        if not c then return nil end
+        return castValue(c.name), castValue(c.name), 136245, castValue(c.startMs), castValue(c.endMs),
+            false, false, castValue(c.spellID), false, 0, nil
+    end
+    env.GetSpellInfo = function(id) local n = SPELL_NAMES[id] return n, nil, 136243, 0, 0, 0, id end
+    if modern then
+        env.C_Spell = env.C_Spell or {}
+        env.C_Spell.GetSpellName = function(id) return SPELL_NAMES[id] end
+    end
+    -- Start a cast of `seconds`; it ends by itself (SUCCEEDED + STOP) unless
+    -- interrupted. o.event = false: the client does not report the end.
+    function sim:CastSpell(spellID, seconds, o)
+        o = o or {}
+        local now = math.floor(self.now * 1000)
+        W.cast = { spellID = spellID, name = o.name or SPELL_NAMES[spellID] or ("Spell" .. spellID),
+            startMs = now, endMs = now + math.floor(seconds * 1000) }
+        local cast = W.cast
+        self:Fire("UNIT_SPELLCAST_START", "player", "Cast-1", spellID)
+        self:After(seconds, function()
+            if W.cast ~= cast then return end
+            W.cast = nil
+            if o.endEvent == false then return end
+            self:Fire("UNIT_SPELLCAST_SUCCEEDED", "player", "Cast-1", spellID)
+            self:Fire("UNIT_SPELLCAST_STOP", "player", "Cast-1", spellID)
+        end)
+    end
+    function sim:InterruptCast()
+        local c = W.cast
+        if not c then return end
+        W.cast = nil
+        self:Fire("UNIT_SPELLCAST_INTERRUPTED", "player", "Cast-1", c.spellID)
+        self:Fire("UNIT_SPELLCAST_STOP", "player", "Cast-1", c.spellID)
+    end
+    -- Fishing: a channel of up to 21 s that ends with CHANNEL_STOP (a bite or
+    -- the player stopping it). o.event = false: no CHANNEL_STOP.
+    function sim:StartChannel(spellID, seconds, o)
+        o = o or {}
+        local now = math.floor(self.now * 1000)
+        W.channel = { spellID = spellID, name = o.name or SPELL_NAMES[spellID] or ("Spell" .. spellID),
+            startMs = now, endMs = now + math.floor((seconds or 21) * 1000) }
+        self:Fire("UNIT_SPELLCAST_CHANNEL_START", "player", "Cast-2", spellID)
+    end
+    function sim:StopChannel(o)
+        o = o or {}
+        local c = W.channel
+        if not c then return end
+        W.channel = nil
+        if o.event ~= false then self:Fire("UNIT_SPELLCAST_CHANNEL_STOP", "player", "Cast-2", c.spellID) end
+    end
     env.UnitIsPVP = function() return S(W.pvpFlag) end
     env.UnitName = function() return "Tester" end
     env.UnitGUID = function(u)
@@ -964,6 +1032,8 @@ function Emu.New(opts)
         sim.timers[#sim.timers + 1] = t
         return t
     end
+    -- Client-side happenings scheduled by a scenario (a cast finishing).
+    function sim:After(delay, fn) addTimer(delay, fn) end
     env.C_Timer = {
         After = function(delay, fn)
             if type(fn) ~= "function" then error("C_Timer.After: callback must be a function", 2) end
