@@ -111,6 +111,7 @@ local PLAYER_ONLY_EVENTS = {
     UNIT_SPELLCAST_SUCCEEDED = true,
     UNIT_SPELLCAST_CHANNEL_START = true,
     UNIT_SPELLCAST_CHANNEL_STOP = true,
+    PLAYER_SPECIALIZATION_CHANGED = true,
 }
 
 local function SafeRegisterEvent(targetFrame, eventName)
@@ -766,6 +767,9 @@ eventHandlers.HOUSE_EDITOR_MODE_CHANGED = OnHousingChanged
 
 eventHandlers.ACTIVE_PLAYER_SPECIALIZATION_CHANGED = ApplySpecProfile
 eventHandlers.ACTIVE_TALENT_GROUP_CHANGED = ApplySpecProfile
+-- Mists Classic: picking another specialization within the same talent group
+-- only fires PLAYER_SPECIALIZATION_CHANGED (its UI never uses the ACTIVE_ one).
+eventHandlers.PLAYER_SPECIALIZATION_CHANGED = ApplySpecProfile
 
 -- Entering or leaving a city / inn (rested area).
 eventHandlers.PLAYER_UPDATE_RESTING = function(event)
