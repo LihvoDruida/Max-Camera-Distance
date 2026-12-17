@@ -974,8 +974,12 @@ end
 -- managing the output, instead of assuming zero is always the correct teardown.
 -- These are methods rather than more top-level locals because Functions.lua is
 -- already close to Lua 5.1's 200-local limit for one chunk.
+-- Every client raises Blizzard's experimental-camera warning when a test_*
+-- CVar is turned on, and its Disable button calls ResetTestCvars(): one click
+-- wiped the shoulder offset and dynamic pitch MCD had just applied. Only the
+-- warning raised by MCD's own write (within 0.35 s) is hidden; a change the
+-- player makes still shows it.
 function Functions:ArmExperimentalCameraWarningSuppression()
-    if not IS_FOREVER then return end
 
     local now = (GetTime and GetTime()) or 0
     self._experimentalCameraSuppressUntil = now + 0.35
@@ -996,7 +1000,6 @@ function Functions:ArmExperimentalCameraWarningSuppression()
 end
 
 function Functions:HideOwnExperimentalCameraWarning()
-    if not IS_FOREVER then return end
     local deadline = self._experimentalCameraSuppressUntil or 0
     local now = (GetTime and GetTime()) or 0
     if now <= deadline and type(_G.StaticPopup_Hide) == "function" then
