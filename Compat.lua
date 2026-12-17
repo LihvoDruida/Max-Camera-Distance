@@ -42,16 +42,19 @@ Compat.PROJECT_ID = WOW_PROJECT_ID or 0
 
 local WOW_PROJECT_MAINLINE_VALUE = WOW_PROJECT_MAINLINE or 1
 
--- WoW: Forever (codename Camelot) is a separate product/flavor, but its
--- interface/runtime is forked from the modern client and currently reports the
--- mainline project ID. A WOW_PROJECT_ID check therefore cannot distinguish it
--- from Retail. The authoritative signal is the dedicated Camelot TOC, which
--- loads Forever.lua before this file. The build/interface fallback only keeps
--- source copies functional when the marker file is accidentally omitted.
+-- WoW: Forever (codename Camelot) is a separate product/flavor whose
+-- interface/runtime is forked from the modern client. Its UI sets
+-- WOW_PROJECT_ID = WOW_PROJECT_CAMELOT (18) in Camelot/ProjectConstants.lua
+-- (Blizzard_ProjectConstants, AllowLoadGameType camelot). The primary signal
+-- is still the dedicated Camelot TOC, which loads Forever.lua before this
+-- file; the project ID and the build/interface fallback keep source copies
+-- functional when the marker file is accidentally omitted.
 local clientFlavor = ns.ClientFlavor or {}
 local versionLooksForever = Compat.VERSION:match('^1%.60%.') ~= nil
 local interfaceLooksForever = Compat.INTERFACE >= 16000 and Compat.INTERFACE < 17000
-Compat.IS_FOREVER = (clientFlavor.FOREVER == true) or (versionLooksForever and interfaceLooksForever)
+local projectIsCamelot = type(WOW_PROJECT_CAMELOT) == 'number' and Compat.PROJECT_ID == WOW_PROJECT_CAMELOT
+Compat.IS_FOREVER = (clientFlavor.FOREVER == true) or projectIsCamelot
+    or (versionLooksForever and interfaceLooksForever)
 Compat.FOREVER_MARKER_SOURCE = clientFlavor.SOURCE
 
 -- Keep product identity and API-family identity separate. Forever is NOT Retail
