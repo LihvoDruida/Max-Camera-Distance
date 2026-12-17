@@ -807,6 +807,109 @@ local function RunCasts()
     end
 end
 
+-- The barbershop drives its own camera: MCD must not touch it while it is
+-- open, and must put the zoom back where it was once it closes.
+local function BarberWritesDuring(sim, from)
+    local list = {}
+    for _, w in ipairs(sim.writes) do
+        if w.at >= from and (w.name == "cameraDistanceMaxZoomFactor" or w.name:sub(1, 5) == "test_") then
+            list[#list + 1] = w.name .. "=" .. w.value
+        end
+    end
+    return list
+end
+
+local BARBER_CASES = {
+    { "the player's own zoom comes back", function(sim)
+        sim:Wheel(3); sim:Advance(2)
+        return sim:Zoom()
+    end },
+    { "the client leaves the camera somewhere else", function(sim)
+        return sim:Zoom()
+    end, exitZoom = 9 },
+    { "sitting down while mounted (mount customisation)", function(sim)
+        sim:Mount(1); sim:Advance(5)
+        return sim:Zoom()
+    end, after = function(sim) sim:Dismount(); sim:Advance(8) end },
+    { "a combat return was still waiting", function(sim)
+        sim:EnterCombat(); sim:Advance(3); sim:LeaveCombat(); sim:Advance(0.3)
+        return nil -- the return finishes: Normal Distance
+    end },
+    { "previews, auras and a city during the visit", function(sim)
+        return sim:Zoom()
+    end, during = function(sim)
+        for _ = 1, 6 do sim:BarberPreview(); sim:Advance(0.4) end
+        sim:SetResting(true); sim:Advance(1); sim:SetResting(false); sim:Advance(1)
+    end },
+    { "AFK and the peek key while seated", function(sim)
+        return sim:Zoom()
+    end, during = function(sim)
+        sim:SetAFK(true); sim:Advance(6)
+        Check(not sim.ns.Functions:IsAfkModeActive(), "AFK mode stays off in the barbershop")
+        sim:Binding("MAXCAMDIST_PEEK", "down"); sim:Advance(1)
+        sim:Binding("MAXCAMDIST_PEEK", "up"); sim:Advance(1)
+        sim:SetAFK(false); sim:Advance(1)
+    end },
+    { "the close event is lost", function(sim)
+        return sim:Zoom()
+    end, noCloseEvent = true },
+}
+
+local function RunBarbershop()
+    Suite("barbershop", "Перукарня: камера гри без втручання, відновлення позиції після виходу")
+    local variants = {
+        { name = "default" },
+        { name = "reactive+shoulder", opts = { reactiveZoom = true, enableShoulderOutOfCombat = true, enableDynamicPitch = true } },
+    }
+    for _, fl in ipairs(Emu.FLAVOR_ORDER) do
+        for _, mode in ipairs(DELIVERY) do
+            for _, v in ipairs(variants) do
+                for _, c in ipairs(BARBER_CASES) do
+                    local label = ("[barber: %s] %s/%s/%s"):format(c[1], fl, mode, v.name)
+                    local ok, err = pcall(function()
+                        local sim = NewSim(fl, { cvarDelivery = mode, restricted = Emu.FLAVORS[fl].modern })
+                        sim:SetOption("maxZoomFactor", sim.maxYards)
+                        sim:SetOption("autoCombatZoom", true)
+                        sim:SetOption("autoMountZoom", true)
+                        sim:SetOption("combatMinZoom", 15)
+                        sim:SetOption("ctxSlider_world", 30)
+                        sim:SetOption("mountZoomFactor", 33)
+                        sim:SetOption("enableAFK", true)
+                        for k, x in pairs(v.opts or {}) do sim:SetOption(k, x) end
+                        sim:Advance(6)
+                        local saved = Check
+                        Check = function(cond, name, detail) return saved(cond, label .. ": " .. name, detail) end
+                        local okCase, caseErr = pcall(function()
+                            local want = c[2](sim) or 15
+                            local openedAt = sim.now
+                            sim:OpenBarberShop(); sim:Advance(0.5)
+                            if c.during then c.during(sim) end
+                            sim:Advance(6)
+                            Check(near(sim:Zoom(), 2.5, 0.01), "the barber camera is left alone", ("zoom=%.2f"):format(sim:Zoom()))
+                            local writes = BarberWritesDuring(sim, openedAt)
+                            Check(#writes == 0, "no camera CVar written while seated", table.concat(writes, ", "))
+                            sim:CloseBarberShop({ exitZoom = c.exitZoom, event = not c.noCloseEvent })
+                            sim:Advance(c.noCloseEvent and 4 or 2.5)
+                            Check(near(sim:Zoom(), want, 0.6), "zoom back to where it was before the chair",
+                                ("zoom=%.2f want=%.2f"):format(sim:Zoom(), want))
+                            Check(not sim.ns.Functions:IsBarberShopActive(), "addon knows the shop closed")
+                            if c.after then c.after(sim) end
+                            -- Everything works afterwards.
+                            sim:Mount(1); sim:Advance(5)
+                            Check(near(sim:Zoom(), 33, 0.6), "mount zoom works afterwards", ("zoom=%.2f"):format(sim:Zoom()))
+                            sim:Dismount(); sim:Advance(8)
+                        end)
+                        Check = saved
+                        if not okCase then error(caseErr, 0) end
+                        SettledInvariants(sim, label)
+                    end)
+                    Check(ok, label .. ": case ran to completion", err)
+                end
+            end
+        end
+    end
+end
+
 local function RunInteractions()
     Suite("interactions", "Вікна NPC: відкриття, автоматичне закриття, втрачені/чужі/secret події HIDE")
     for _, fl in ipairs(Emu.FLAVOR_ORDER) do
@@ -1281,7 +1384,7 @@ end
 local started = os.clock()
 local plan = {
     { "static", RunStatic }, { "load", RunLoad }, { "scenarios", RunScenarios },
-    { "interactions", RunInteractions }, { "casts", RunCasts }, { "transitions", RunTransitions }, { "fuzz", RunFuzz },
+    { "interactions", RunInteractions }, { "casts", RunCasts }, { "barbershop", RunBarbershop }, { "transitions", RunTransitions }, { "fuzz", RunFuzz },
 }
 for _, step in ipairs(plan) do
     if not opts.only or opts.only == step[1] then

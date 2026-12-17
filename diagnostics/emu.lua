@@ -195,7 +195,7 @@ local COMMON_EVENTS = set({ "ADDON_LOADED", "VARIABLES_LOADED", "PLAYER_LOGIN", 
     "PLAYER_UNGHOST", "UPDATE_SHAPESHIFT_FORM", "UNIT_MODEL_CHANGED", "UNIT_AURA", "UNIT_ENTERING_VEHICLE",
     "UNIT_ENTERED_VEHICLE", "UNIT_SPELLCAST_START", "UNIT_SPELLCAST_STOP", "UNIT_SPELLCAST_FAILED",
     "UNIT_SPELLCAST_INTERRUPTED", "UNIT_SPELLCAST_SUCCEEDED", "UNIT_SPELLCAST_CHANNEL_START", "UNIT_SPELLCAST_CHANNEL_STOP",
-    "UNIT_EXITING_VEHICLE", "UNIT_EXITED_VEHICLE", "LOADING_SCREEN_DISABLED",
+    "BARBER_SHOP_OPEN", "BARBER_SHOP_CLOSE", "UNIT_EXITING_VEHICLE", "UNIT_EXITED_VEHICLE", "LOADING_SCREEN_DISABLED",
     "PLAYER_CONTROL_GAINED", "PLAYER_CONTROL_LOST", "UNIT_THREAT_SITUATION_UPDATE", "UNIT_FLAGS",
     "GROUP_ROSTER_UPDATE", "RAID_ROSTER_UPDATE", "ENCOUNTER_START", "ENCOUNTER_END", "ZONE_CHANGED_NEW_AREA",
     "ZONE_CHANGED", "ZONE_CHANGED_INDOORS", "PLAYER_UPDATE_RESTING", "PLAYER_INTERACTION_MANAGER_FRAME_SHOW",
@@ -1203,6 +1203,35 @@ function Emu.New(opts)
     function sim:SetIndoors(v) W.indoors = v and true or false; self:Fire("ZONE_CHANGED_INDOORS") end
     -- Entering or leaving water fires no event of its own on any client.
     function sim:SetSwimming(v) W.swimming = v and true or false end
+    -- Barbershop. The client drives the camera itself (C_BarberShop): it
+    -- frames the character close up and, on the way out, leaves it wherever
+    -- o.exitZoom says (default: still at the barber distance - the worst case).
+    -- The frame is load-on-demand: it only exists after the first visit, and
+    -- Blizzard's handler may run after the addon's for the same event.
+    function sim:OpenBarberShop(o)
+        o = o or {}
+        W.barber = true
+        -- Same order as the client: the event shows the load-on-demand
+        -- frame, and the frame then moves the camera (C_BarberShop.*).
+        if o.event ~= false then self:Fire("BARBER_SHOP_OPEN") end
+        if not env.BarberShopFrame then env.BarberShopFrame = sim:NewRegion("Frame", "BarberShopFrame", env.UIParent) end
+        env.BarberShopFrame:Show()
+        cam.zoom = o.barberZoom or 2.5
+        cam.nativeTarget = nil
+    end
+    -- A preview of another hairstyle or colour.
+    function sim:BarberPreview()
+        self:Fire("UNIT_MODEL_CHANGED", "player")
+        self:Fire("UNIT_AURA", "player")
+    end
+    function sim:CloseBarberShop(o)
+        o = o or {}
+        W.barber = false
+        if env.BarberShopFrame then env.BarberShopFrame:Hide() end
+        if o.exitZoom then cam.zoom = o.exitZoom end
+        cam.nativeTarget = nil
+        if o.event ~= false then self:Fire("BARBER_SHOP_CLOSE") end
+    end
     function sim:SetResting(v) W.resting = v and true or false; self:Fire("PLAYER_UPDATE_RESTING") end
     function sim:Party(n, combat)
         W.party, W.raid, W.members = n > 0, false, {}
