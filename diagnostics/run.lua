@@ -1293,9 +1293,11 @@ local ACTIONS = {
     function(sim) sim:ExternalSetCVar("cameraZoomSpeed", 20) end,
     function(sim) sim:ExternalSetCVar("test_cameraOverShoulder", math.random(-2, 2)) end,
     function(sim) sim:ExternalSetCVar("CameraKeepCharacterCentered", math.random(0, 1)) end,
+    -- A stray event the client can really send: a repeated SHOW for an open
+    -- window, a HIDE for one that is already closed.
     function(sim)
-        local shown = math.random() < 0.5
-        sim:Fire(shown and "PLAYER_INTERACTION_MANAGER_FRAME_SHOW" or "PLAYER_INTERACTION_MANAGER_FRAME_HIDE", 5)
+        local open = sim.world.interactions[5] and true or false
+        sim:Fire(open and "PLAYER_INTERACTION_MANAGER_FRAME_SHOW" or "PLAYER_INTERACTION_MANAGER_FRAME_HIDE", 5)
     end,
     function(sim) sim.world.dead = not sim.world.dead; sim:Fire(sim.world.dead and "PLAYER_DEAD" or "PLAYER_ALIVE") end,
     function(sim) sim.world.taxi = not sim.world.taxi; sim:Fire("PLAYER_CONTROL_LOST"); sim:Fire("PLAYER_CONTROL_GAINED") end,
@@ -1315,6 +1317,21 @@ local ACTIONS = {
         sim:CloseInteraction(t, ({ {}, { event = false }, { nilType = true }, { secret = true } })[r])
     end,
     function(sim) sim:Advance(math.random() * 4) end,
+    -- Teleport, fishing, swimming and the barbershop.
+    function(sim) sim:CastSpell(8690, math.random(5, 100) / 10, { endEvent = math.random() < 0.8 }) end,
+    function(sim) sim:InterruptCast() end,
+    function(sim) sim:StartChannel(7620, math.random(2, 21)) end,
+    function(sim) sim:StopChannel({ event = math.random() < 0.8 }) end,
+    function(sim) sim:SetSwimming(not sim.world.swimming) end,
+    function(sim) sim:SetOption(({ "teleportZoom", "fishingZoom", "swimZoom" })[math.random(1, 3)], math.random() < 0.7) end,
+    function(sim)
+        if sim.world.barber then
+            sim:CloseBarberShop({ event = math.random() < 0.85, exitZoom = math.random() < 0.3 and math.random(2, 20) or nil })
+        else
+            sim:OpenBarberShop()
+        end
+    end,
+    function(sim) if sim.world.barber then sim:BarberPreview() end end,
 }
 
 local function RunFuzz()
@@ -1357,16 +1374,24 @@ local function RunFuzz()
                         if sim.ns.Functions:IsZoomInteractionType(t) then clientOpen = true end
                     end
                     Check(sim.ns.Functions:IsInteractionActive() == clientOpen, label .. ": NPC window state matches the client",
-                        "addon=" .. tostring(sim.ns.Functions:IsInteractionActive()) .. " client=" .. tostring(clientOpen))
+                        "addon=" .. tostring(sim.ns.Functions:IsInteractionActive()) .. " client=" .. tostring(clientOpen) .. " actions=" .. table.concat(trail, ","))
                     for t in pairs(sim.world.interactions) do sim:CloseInteraction(t, { event = math.random() < 0.5 }) end
                     -- settle: out of combat, not AFK, no keys held, window closed
                     sim:Binding("MAXCAMDIST_PEEK", "up")
+                    sim:InterruptCast(); sim:StopChannel()
+                    if sim.world.swimming then sim:SetSwimming(false) end
+                    if sim.world.barber then sim:CloseBarberShop() end
                     if sim.world.inCombat then sim:LeaveCombat() end
                     if sim.world.afk then sim:SetAFK(false) end
                     local w = sim.env.MaxCameraDistanceSettingsWindow
                     if w then w:Hide() end
                     sim:Advance(20)
                     SettledInvariants(sim, label)
+                    local F = sim.ns.Functions
+                    Check(not F:IsBarberShopActive(), label .. ": addon knows the barbershop closed")
+                    local st = sim.ns.CameraStateController:GetState()
+                    Check(st ~= "teleport" and st ~= "fishing" and st ~= "swimming" and st ~= "interaction",
+                        label .. ": no activity state left behind", tostring(st) .. " actions=" .. table.concat(trail, ","))
                     local saved = sim:Logout()
                     Check(near(sim:GetCVarNumber("cameraZoomSpeed"), 20, 0.001), label .. ": clean cameraZoomSpeed at logout")
                     local relog = NewSim(fl, { cvarDelivery = mode, savedVariables = saved })
