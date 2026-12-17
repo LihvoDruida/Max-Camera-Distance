@@ -74,6 +74,9 @@ function Layout:Apply(options)
         "cityHeader", "cityZoom", "cityZoomFactor", "cityReturnDelay",
         "houseHeader", "houseZoom", "houseZoomFactor",
         "interactionHeader", "interactionZoom", "interactionZoomFactor" }, 1)
+    local casts = page("castSettings", "UI_CASTS_PAGE", 5.6)
+    move(combat, casts, { "castHeader", "teleportZoom", "teleportZoomFactor",
+        "fishingHeader", "fishingZoom", "fishingZoomFactor", "fishingReturnDelay" }, 1)
     combat.zoomRestoreSetting.order, combat.respectManualStateZoom.order = 15, 16
     if combat.smartZoomLimitsMaxDistance then combat.smartZoomLimitsMaxDistance.order = 17 end
     combat.zoomRestoreSetting.sorting = { "never", "adaptive", "always" }
@@ -157,7 +160,7 @@ function Layout:Apply(options)
     -- Navigation categories, in page order.
     for _, entry in ipairs({
         { "UI_CAT_CAMERA", { "generalSettings", "zoomSettings", "actionCamSettings", "gamePadSettings" } },
-        { "UI_CAT_AUTOMATION", { "smartSettings", "activitySettings", "pvpActivitySettings", "mountSettings", "indoorSettings", "afkSettings" } },
+        { "UI_CAT_AUTOMATION", { "smartSettings", "activitySettings", "pvpActivitySettings", "mountSettings", "indoorSettings", "castSettings", "afkSettings" } },
         { "UI_CAT_WORLD", { "advancedSettings", "foreverGraphics" } },
         { "UI_CAT_SYSTEM", { "debugSettings", "profiles" } },
     }) do

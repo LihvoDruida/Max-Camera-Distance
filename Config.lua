@@ -478,6 +478,8 @@ local function StateText(value)
     if value == "mount" then return L["STATUS_STATE_MOUNT"] or "Mount" end
     if value == "indoor" then return L["STATUS_STATE_INDOOR"] or "Indoors" end
     if value == "interaction" then return L["STATUS_STATE_INTERACTION"] or "NPC Interaction" end
+    if value == "teleport" then return L["STATUS_STATE_TELEPORT"] or "Teleport" end
+    if value == "fishing" then return L["STATUS_STATE_FISHING"] or "Fishing" end
     if value == "house" then return L["STATUS_STATE_HOUSE"] or "House" end
     if value == "city" then return L["STATUS_STATE_CITY"] or "City / Inn" end
     if value == "normal" then return L["STATUS_STATE_NORMAL"] or "Normal" end
@@ -519,6 +521,7 @@ local function PendingReturnText(snapshot)
         or (snapshot.pendingReturnKind == "indoor" and (L["STATUS_RETURN_KIND_INDOOR"] or "Indoor Return"))
         or (snapshot.pendingReturnKind == "city" and (L["STATUS_RETURN_KIND_CITY"] or "City Return"))
         or (snapshot.pendingReturnKind == "interaction" and (L["STATUS_RETURN_KIND_INTERACTION"] or "NPC Window Return"))
+        or (snapshot.pendingReturnKind == "fishing" and (L["STATUS_RETURN_KIND_FISHING"] or "Fishing Return"))
         or (L["STATUS_RETURN_KIND_COMBAT"] or "Combat Return")
     return string.format(
         L["STATUS_PENDING_RETURN_ACTIVE"] or "%s: %s, %.1fs remaining (total %.1fs).",
@@ -1764,6 +1767,64 @@ function Config:SetupOptions()
                         set = function(_, val) SetOption("interactionZoomFactor", val) end,
                         order = 67.2,
                         disabled = function() return not GetOption("interactionZoom") end,
+                    },
+                    castHeader = { type = "header", name = L["TELEPORT_HEADER"] or "Hearthstone and Teleports", order = 67.3 },
+                    teleportZoom = {
+                        type = "toggle",
+                        name = L["TELEPORT_ZOOM"] or "Own Distance While Casting a Teleport",
+                        desc = L["TELEPORT_ZOOM_DESC"] or "While you cast a hearthstone or a teleport, the camera moves to its own distance over exactly the cast time, so it arrives as the teleport happens. An interrupted cast returns the camera. Combat always wins. Needs Combat Zoom or Mount Zoom to be on.",
+                        get = function() return GetOption("teleportZoom") end,
+                        set = function(_, val) SetOption("teleportZoom", val) end,
+                        order = 67.4,
+                        disabled = function() return not (GetOption("autoCombatZoom") or GetOption("autoMountZoom")) end,
+                        width = "full",
+                    },
+                    teleportZoomFactor = {
+                        type = "range",
+                        name = (L["TELEPORT_ZOOM_FACTOR"] or "Teleport Distance") .. " (" .. L["UI_YARDS"] .. ")",
+                        desc = L["TELEPORT_ZOOM_FACTOR_DESC"] or "Camera distance the cast moves to.",
+                        min = 1.0,
+                        max = maxDistance,
+                        step = 1.0,
+                        get = function() return GetOption("teleportZoomFactor") end,
+                        set = function(_, val) SetOption("teleportZoomFactor", val) end,
+                        order = 67.5,
+                        disabled = function() return not GetOption("teleportZoom") end,
+                    },
+                    fishingHeader = { type = "header", name = L["FISHING_HEADER"] or "Fishing", order = 67.6 },
+                    fishingZoom = {
+                        type = "toggle",
+                        name = L["FISHING_ZOOM"] or "Own Distance While Fishing",
+                        desc = L["FISHING_ZOOM_DESC"] or "While you fish, the camera holds its own distance; after the line is reeled in it waits the return delay, so casting again does not move the camera. Combat always wins. Needs Combat Zoom or Mount Zoom to be on.",
+                        get = function() return GetOption("fishingZoom") end,
+                        set = function(_, val) SetOption("fishingZoom", val) end,
+                        order = 67.7,
+                        disabled = function() return not (GetOption("autoCombatZoom") or GetOption("autoMountZoom")) end,
+                        width = "full",
+                    },
+                    fishingZoomFactor = {
+                        type = "range",
+                        name = (L["FISHING_ZOOM_FACTOR"] or "Fishing Distance") .. " (" .. L["UI_YARDS"] .. ")",
+                        desc = L["FISHING_ZOOM_FACTOR_DESC"] or "Camera distance while fishing.",
+                        min = 1.0,
+                        max = maxDistance,
+                        step = 1.0,
+                        get = function() return GetOption("fishingZoomFactor") end,
+                        set = function(_, val) SetOption("fishingZoomFactor", val) end,
+                        order = 67.8,
+                        disabled = function() return not GetOption("fishingZoom") end,
+                    },
+                    fishingReturnDelay = {
+                        type = "range",
+                        name = L["FISHING_RETURN_DELAY"] or "Fishing Return Delay",
+                        desc = L["FISHING_RETURN_DELAY_DESC"] or "How long the camera waits after fishing ends before it returns, so you can cast again.",
+                        min = 0,
+                        max = 10,
+                        step = 0.5,
+                        get = function() return GetOption("fishingReturnDelay") end,
+                        set = function(_, val) SetOption("fishingReturnDelay", val) end,
+                        order = 67.9,
+                        disabled = function() return not GetOption("fishingZoom") end,
                     },
                     zoomRestoreSetting = {
                         type = "select",
