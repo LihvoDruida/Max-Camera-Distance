@@ -736,6 +736,24 @@ Scenario("reactive zoom wheel", function(sim, label)
     SettledInvariants(sim, label)
 end)
 
+Scenario("reactive zoom ignores the client's zero steps after a notch", function(sim, label)
+    sim:SetOption("reactiveZoom", true); sim:Advance(1)
+    sim:SetOption("maxZoomFactor", sim.maxYards); sim:Advance(1)
+    local function spin(zero, notches)
+        sim:Wheel(-30); sim:Advance(4)           -- into first person
+        sim:Wheel(1); sim:Advance(3)              -- closest third person
+        local z0 = sim:Zoom()
+        sim:Wheel(notches, zero); sim:Advance(4)
+        return sim:Zoom() - z0
+    end
+    local plain = spin(false, 6)
+    local zero = spin(true, 6)
+    Check(plain > 1, label .. ": a fast spin travels", ("%.2f"):format(plain))
+    Check(near(zero, plain, 0.5), label .. ": zero steps do not cut the spin short",
+        ("with=%.2f without=%.2f"):format(zero, plain))
+    SettledInvariants(sim, label)
+end)
+
 Scenario("shoulder offset ActionCam is restored on logout", function(sim, label)
     local before = {
         over = sim.env.GetCVar("test_cameraOverShoulder"),

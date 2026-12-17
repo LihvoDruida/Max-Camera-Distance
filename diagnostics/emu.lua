@@ -1166,11 +1166,19 @@ function Emu.New(opts)
         self:Fire("LOADING_SCREEN_DISABLED")
     end
     -- The player spinning the mouse wheel (the binding calls CameraZoomIn/Out(1)).
-    function sim:Wheel(notches)
+    -- zeroSteps: the client follows each notch with in/out calls of 0
+    -- (as DynamicCam observed).
+    function sim:Wheel(notches, zeroSteps)
         local fn = notches < 0 and "CameraZoomIn" or "CameraZoomOut"
         for _ = 1, math.abs(notches) do
             local ok, err = pcall(env[fn], 1)
             if not ok then RecordError(err, "wheel") end
+            if zeroSteps then
+                for _, z in ipairs({ "CameraZoomIn", "CameraZoomOut", "CameraZoomIn", "CameraZoomOut" }) do
+                    local okz, errz = pcall(env[z], 0)
+                    if not okz then RecordError(errz, "wheel") end
+                end
+            end
             self:Step()
         end
     end
