@@ -405,7 +405,7 @@ local function CreateWrapper(zoomIn, previous, generation)
         if generation ~= activeGeneration or not ReactiveZoom:IsEnabled() then
             return previous(increments, ...)
         end
-        if ns.Functions and ns.Functions.IsHouseEditorActive and ns.Functions:IsHouseEditorActive() then
+        if ns.Functions and ns.Functions.IsGameCameraActive and ns.Functions:IsGameCameraActive() then
             return previous(increments, ...)
         end
         if IsProgrammaticZoom((...)) then
