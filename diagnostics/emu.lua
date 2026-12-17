@@ -38,7 +38,7 @@ Emu.FLAVORS = {
     tbc     = { version = "2.5.6",  build = 65000, interface = 20506,  project = 5,  toc = "Max_Camera_Distance_TBC.toc" },
     titan   = { version = "3.80.2", build = 65000, interface = 38002,  project = 11, toc = "Max_Camera_Distance_Wrath.toc" },
     mists   = { version = "5.5.4",  build = 65000, interface = 50504,  project = 19, toc = "Max_Camera_Distance_Mists.toc" },
-    forever = { version = "1.60.1", build = 65000, interface = 16001,  project = 1,  toc = "Max_Camera_Distance_Camelot.toc", modern = true, forever = true },
+    forever = { version = "1.60.1", build = 65000, interface = 16001,  project = 18, toc = "Max_Camera_Distance_Camelot.toc", modern = true, forever = true },
 }
 Emu.FLAVOR_ORDER = { "retail", "era", "tbc", "titan", "mists", "forever" }
 
@@ -200,11 +200,16 @@ local COMMON_EVENTS = set({ "ADDON_LOADED", "VARIABLES_LOADED", "PLAYER_LOGIN", 
     "GROUP_ROSTER_UPDATE", "RAID_ROSTER_UPDATE", "ENCOUNTER_START", "ENCOUNTER_END", "ZONE_CHANGED_NEW_AREA",
     "ZONE_CHANGED", "ZONE_CHANGED_INDOORS", "PLAYER_UPDATE_RESTING", "PLAYER_INTERACTION_MANAGER_FRAME_SHOW",
     "PLAYER_INTERACTION_MANAGER_FRAME_HIDE", "PLAYER_DIFFICULTY_CHANGED", "PLAYER_FLAGS_CHANGED", "CVAR_UPDATE",
-    "DISPLAY_SIZE_CHANGED", "UI_SCALE_CHANGED", "ACTIVE_TALENT_GROUP_CHANGED", "PLAYER_MOUNT_DISPLAY_CHANGED" })
-local MODERN_EVENTS = set({ "PLAYER_CAN_GLIDE_CHANGED", "PLAYER_IS_GLIDING_CHANGED", "HOUSE_PLOT_ENTERED",
+    "DISPLAY_SIZE_CHANGED", "UI_SCALE_CHANGED", "ACTIVE_TALENT_GROUP_CHANGED", "PLAYER_MOUNT_DISPLAY_CHANGED",
+    "PLAYER_SPECIALIZATION_CHANGED",
+    -- The engines share these: every branch's API documentation lists them,
+    -- whether or not that product has the system behind them (housing,
+    -- skyriding, controllers).
+    "PLAYER_CAN_GLIDE_CHANGED", "PLAYER_IS_GLIDING_CHANGED", "HOUSE_PLOT_ENTERED",
     "HOUSE_PLOT_EXITED", "HOUSE_EDITOR_MODE_CHANGED", "ACTIVE_PLAYER_SPECIALIZATION_CHANGED",
     "TRAIT_CONFIG_UPDATED", "GAME_PAD_ACTIVE_CHANGED", "GAME_PAD_CONNECTED", "GAME_PAD_DISCONNECTED",
     "GAME_PAD_CONFIGS_CHANGED" })
+local MODERN_EVENTS = set({})
 
 -- ---------------------------------------------------------------------
 -- CVar table per flavour (client canonical spelling, default, flags)
@@ -226,11 +231,12 @@ local function BuildCVars(flavor)
         CameraKeepCharacterCentered = { default = modern and "1" or "0" },
         ShakeStrengthCamera = { default = "1" },
         ShakeStrengthUI = { default = "1" },
+        -- Every branch's settings UI has these two (Accessibility, soft target).
+        CameraReduceUnexpectedMovement = { default = "0" },
+        SoftTargetIconGameObject = { default = "0" },
     }
     if modern then
-        t.CameraReduceUnexpectedMovement = { default = "0" }
         t.ResampleAlwaysSharpen = { default = "0" }
-        t.SoftTargetIconGameObject = { default = "0" }
         t.DisableAdvancedFlyingFullScreenEffects = { default = "0" }
         t.DisableAdvancedFlyingVelocityVFX = { default = "0" }
     end
@@ -889,6 +895,8 @@ function Emu.New(opts)
     env.GetBuildInfo = function() return flavor.version, tostring(flavor.build), "Dec 1 2026", flavor.interface end
     env.WOW_PROJECT_ID = flavor.project
     env.WOW_PROJECT_MAINLINE = 1
+    -- Blizzard_ProjectConstants/Camelot/ProjectConstants.lua, Forever only.
+    if flavor.forever then env.WOW_PROJECT_CAMELOT = 18 end
     env.IsMounted = function() return W.mounted end
     env.IsFlying = function() return W.flying end
     env.IsFalling = function() return W.falling end
@@ -911,8 +919,9 @@ function Emu.New(opts)
     env.GetShapeshiftFormInfo = function(i)
         local spellID = W.forms[i]
         if not spellID then return nil end
-        if modern then return 132144, i == W.form, true, spellID end
-        return 132144, "Form", i == W.form, true, spellID
+        -- (texture, isActive, isCastable, spellID) on every current client:
+        -- StanceBar.lua reads it so on Era, Mists and Retail alike.
+        return 132144, i == W.form, true, spellID
     end
     env.GetShapeshiftFormID = function() return W.form > 0 and W.form or nil end
     env.CloseAllWindows = function() return false end
@@ -966,11 +975,8 @@ function Emu.New(opts)
         env.C_PlayerInfo = { GetGlidingInfo = function() return W.gliding, W.canGlide, W.glideSpeed end }
         env.C_PvP = { IsWarModeActive = function() return W.warMode end }
         env.C_ChallengeMode = { IsChallengeModeActive = function() return W.challenge end }
-        if not flavor.forever then
-            env.C_Housing = { IsInsideHouse = function() return W.insideHouse end }
-            env.C_HouseEditor = { IsHouseEditorActive = function() return W.houseEditor end }
-        end
         env.C_SpecializationInfo = {
+            GetActiveSpecGroup = function() return W.spec end,
             GetSpecialization = function() return W.spec end,
             GetNumSpecializations = function() return 3 end,
             GetSpecializationInfo = function(i) return 100 + i, "Spec" .. i end,
@@ -985,6 +991,8 @@ function Emu.New(opts)
         end
     else
         env.GetActiveTalentGroup = function() return W.spec end
+        -- Classic UIs call both; the C_ version is what Forever relies on.
+        env.C_SpecializationInfo = { GetActiveSpecGroup = function() return W.spec end }
         env.GetNumQuestWatches = function() return 0 end
         env.GetQuestIndexForWatch = function() return nil end
         env.RemoveQuestWatch = function() end
@@ -993,6 +1001,25 @@ function Emu.New(opts)
             env.GetNumSpecializations = function() return 3 end
             env.GetSpecializationInfo = function(i) return 100 + i, "Spec" .. i end
         end
+    end
+    -- Every engine has the housing API (Classic documents it, Forever's
+    -- minimap calls it); only Retail loads the housing UI, so elsewhere a
+    -- test that sets insideHouse checks the addon ignores it.
+    env.C_Housing = { IsInsideHouse = function() return W.insideHouse end }
+    env.C_HouseEditor = { IsHouseEditorActive = function() return W.houseEditor end }
+    -- Changing specialization / talent group, with the events each client
+    -- really sends. how = "group" (dual spec swap) or "spec" (another
+    -- specialization in the same group: Retail and Mists only).
+    function sim:ChangeSpec(slot, how)
+        W.spec = slot
+        if how == "spec" then
+            if modern then self:Fire("ACTIVE_PLAYER_SPECIALIZATION_CHANGED") end
+            self:Fire("PLAYER_SPECIALIZATION_CHANGED", "player")
+            return
+        end
+        self:Fire("ACTIVE_TALENT_GROUP_CHANGED", slot, slot == 1 and 2 or 1)
+        if modern then self:Fire("ACTIVE_PLAYER_SPECIALIZATION_CHANGED") end
+        if modern or flavorKey == "mists" then self:Fire("PLAYER_SPECIALIZATION_CHANGED", "player") end
     end
     env.C_AddOns = { GetAddOnMetadata = function(_, key) if key == "Version" then return "vTest" end end }
     if modern then
