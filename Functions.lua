@@ -2142,10 +2142,8 @@ local LAZY_SIGNALS = {
     end,
     -- Player housing (Retail 12.x): inside a house interior.
     houseZoomActive = function(db)
-        if not (db and db.houseZoom) then return false end
-        local housing = _G.C_Housing
-        if type(housing) ~= "table" then return false end
-        return SafeBoolCall(housing.IsInsideHouse)
+        if not (db and db.houseZoom) or not Functions:SupportsHousing() then return false end
+        return SafeBoolCall(_G.C_Housing.IsInsideHouse)
     end,
     -- Rested areas: capital cities and inns (every client has IsResting).
     cityZoomActive = function(db)
@@ -4031,7 +4029,7 @@ Functions.INDOOR_POLL_SECONDS = 0.25
 function Functions:GetPlaceKey(db)
     local indoors = db and db.indoorZoom and SafeBoolCall(_G.IsIndoors) or false
     local house = false
-    if db and db.houseZoom and type(_G.C_Housing) == "table" then
+    if db and db.houseZoom and self:SupportsHousing() then
         house = SafeBoolCall(C_Housing.IsInsideHouse)
     end
     -- Flight paths too: PLAYER_CONTROL_LOST/GAINED fire around the taxi
@@ -4088,7 +4086,11 @@ end
 -- The house editor drives its own camera. Smart Zoom stays out of it entirely
 -- - a queued update could otherwise move the camera or, with "Limit Max
 -- Distance" on, cap the editor's zoom - and catches up once the editor closes.
+-- Every client's engine has C_Housing: Classic documents it and Forever's
+-- minimap calls it. Only Retail loads the housing UI (Blizzard_Housing* are
+-- AllowLoadGameType standard), so only Retail has houses to enter.
 function Functions:SupportsHousing()
+    if not Compat.IS_RETAIL then return false end
     local housing = _G.C_Housing
     return type(housing) == "table" and type(housing.IsInsideHouse) == "function"
 end
