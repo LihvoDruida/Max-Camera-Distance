@@ -341,7 +341,9 @@ local TRAVEL_BUFF_IDS = {
     [369536]=true, [359618]=true, [375087]=true, [375088]=true, [462245]=true,
     [221883]=true, [254471]=true, [254472]=true, [254473]=true, [254474]=true,
     [221885]=true, [221886]=true, [221887]=true, [87840]=true, [392376]=true,
-    [783]=true, [165962]=true, [276029]=true, [232323]=true, [2645]=true, [292651]=true
+    [783]=true, [165962]=true, [276029]=true, [232323]=true, [2645]=true, [292651]=true,
+    -- Dracthyr Soar since The War Within (369536 above is the old aura).
+    [430747]=true,
 }
 
 local FLYCAM_FLYING_MOUNT_TYPES = {
@@ -371,6 +373,7 @@ local FLYING_TRAVEL_FORM_IDS = {
 local FLYING_TRAVEL_BUFF_IDS = {
     [276029] = true,
     [165962] = true,
+    [369536] = true, [430747] = true, -- Dracthyr Soar
 }
 
 local MOUNT_ZOOM_MODE_ALL = "all"
