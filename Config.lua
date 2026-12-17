@@ -480,6 +480,7 @@ local function StateText(value)
     if value == "interaction" then return L["STATUS_STATE_INTERACTION"] or "NPC Interaction" end
     if value == "teleport" then return L["STATUS_STATE_TELEPORT"] or "Teleport" end
     if value == "fishing" then return L["STATUS_STATE_FISHING"] or "Fishing" end
+    if value == "swimming" then return L["STATUS_STATE_SWIMMING"] or "Swimming" end
     if value == "house" then return L["STATUS_STATE_HOUSE"] or "House" end
     if value == "city" then return L["STATUS_STATE_CITY"] or "City / Inn" end
     if value == "normal" then return L["STATUS_STATE_NORMAL"] or "Normal" end
@@ -522,6 +523,7 @@ local function PendingReturnText(snapshot)
         or (snapshot.pendingReturnKind == "city" and (L["STATUS_RETURN_KIND_CITY"] or "City Return"))
         or (snapshot.pendingReturnKind == "interaction" and (L["STATUS_RETURN_KIND_INTERACTION"] or "NPC Window Return"))
         or (snapshot.pendingReturnKind == "fishing" and (L["STATUS_RETURN_KIND_FISHING"] or "Fishing Return"))
+        or (snapshot.pendingReturnKind == "swimming" and (L["STATUS_RETURN_KIND_SWIMMING"] or "Swimming Return"))
         or (L["STATUS_RETURN_KIND_COMBAT"] or "Combat Return")
     return string.format(
         L["STATUS_PENDING_RETURN_ACTIVE"] or "%s: %s, %.1fs remaining (total %.1fs).",
@@ -1825,6 +1827,41 @@ function Config:SetupOptions()
                         set = function(_, val) SetOption("fishingReturnDelay", val) end,
                         order = 67.9,
                         disabled = function() return not GetOption("fishingZoom") end,
+                    },
+                    swimHeader = { type = "header", name = L["SWIM_HEADER"] or "Swimming", order = 67.91 },
+                    swimZoom = {
+                        type = "toggle",
+                        name = L["SWIM_ZOOM"] or "Own Distance While Swimming",
+                        desc = L["SWIM_ZOOM_DESC"] or "While you swim, on foot or on a swimming mount, the camera holds its own distance; after you leave the water it waits the return delay, so bobbing at the surface does not pump the camera. NPC windows and combat win. Needs Combat Zoom or Mount Zoom to be on.",
+                        get = function() return GetOption("swimZoom") end,
+                        set = function(_, val) SetOption("swimZoom", val) end,
+                        order = 67.92,
+                        disabled = function() return not (GetOption("autoCombatZoom") or GetOption("autoMountZoom")) end,
+                        width = "full",
+                    },
+                    swimZoomFactor = {
+                        type = "range",
+                        name = (L["SWIM_ZOOM_FACTOR"] or "Swimming Distance") .. " (" .. L["UI_YARDS"] .. ")",
+                        desc = L["SWIM_ZOOM_FACTOR_DESC"] or "Camera distance while swimming.",
+                        min = 1.0,
+                        max = maxDistance,
+                        step = 1.0,
+                        get = function() return GetOption("swimZoomFactor") end,
+                        set = function(_, val) SetOption("swimZoomFactor", val) end,
+                        order = 67.93,
+                        disabled = function() return not GetOption("swimZoom") end,
+                    },
+                    swimReturnDelay = {
+                        type = "range",
+                        name = L["SWIM_RETURN_DELAY"] or "Swimming Return Delay",
+                        desc = L["SWIM_RETURN_DELAY_DESC"] or "How long the camera waits after you leave the water before it returns.",
+                        min = 0,
+                        max = 10,
+                        step = 0.5,
+                        get = function() return GetOption("swimReturnDelay") end,
+                        set = function(_, val) SetOption("swimReturnDelay", val) end,
+                        order = 67.94,
+                        disabled = function() return not GetOption("swimZoom") end,
                     },
                     zoomRestoreSetting = {
                         type = "select",
