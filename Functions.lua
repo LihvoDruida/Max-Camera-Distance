@@ -740,6 +740,9 @@ local function SanitizeRuntimeProfile(db)
     db.indoorZoomFactor = ClampNumber(db.indoorZoomFactor, 1, maxYards) or 12
     db.indoorReturnDelay = ClampNumber(db.indoorReturnDelay, 0, 10) or 1.5
     db.interactionZoomFactor = ClampNumber(db.interactionZoomFactor, 1, maxYards) or 8
+    db.teleportZoomFactor = ClampNumber(db.teleportZoomFactor, 1, maxYards) or 6
+    db.fishingZoomFactor = ClampNumber(db.fishingZoomFactor, 1, maxYards) or 12
+    db.fishingReturnDelay = ClampNumber(db.fishingReturnDelay, 0, 10) or 1
     db.houseZoomFactor = ClampNumber(db.houseZoomFactor, 1, maxYards) or 10
     db.cityZoomFactor = ClampNumber(db.cityZoomFactor, 1, maxYards) or 20
     db.cityReturnDelay = ClampNumber(db.cityReturnDelay, 0, 10) or 2
@@ -2314,6 +2317,10 @@ local function ResolveZoomTarget(db, includeDiagnostics)
         state = ZOOM_STATE_DRAGON_RACE_FIRST_PERSON
     elseif db and db.autoCombatZoom and combatActive then
         state = ZOOM_STATE_COMBAT
+    elseif db and db.teleportZoom and (db.autoCombatZoom or db.autoMountZoom)
+        and Functions:GetTeleportCast() then
+        -- Hearthstone or teleport cast: the camera arrives as the cast ends.
+        state = Functions.ZOOM_STATE_TELEPORT
     elseif db and db.interactionZoom and (db.autoCombatZoom or db.autoMountZoom)
         and Functions:IsInteractionActive()
         and not Functions:IsOwnMountServiceNpc(signals.isMounted and signals.activeMountID or nil) then
@@ -2321,6 +2328,9 @@ local function ResolveZoomTarget(db, includeDiagnostics)
         state = Functions.ZOOM_STATE_INTERACTION
     elseif db and db.autoMountZoom and (signals.mountZoomActive or signals.taxiZoomActive) then
         state = ZOOM_STATE_MOUNT
+    elseif db and db.fishingZoom and (db.autoCombatZoom or db.autoMountZoom)
+        and Functions:IsFishingActive() then
+        state = Functions.ZOOM_STATE_FISHING
     elseif db and not db.autoCombatZoom and not db.autoMountZoom then
         state = ZOOM_STATE_MANUAL
     elseif db and signals.houseZoomActive then
@@ -2363,6 +2373,16 @@ local function ResolveZoomTarget(db, includeDiagnostics)
     elseif state == Functions.ZOOM_STATE_INTERACTION then
         targetDistanceKey = "interactionZoomFactor"
         targetYards = NormalizeTargetYards(db.interactionZoomFactor or 8)
+        targetSourceType = "manual"
+        targetPresetId = "manual"
+    elseif state == Functions.ZOOM_STATE_TELEPORT then
+        targetDistanceKey = "teleportZoomFactor"
+        targetYards = NormalizeTargetYards(db.teleportZoomFactor or 6)
+        targetSourceType = "manual"
+        targetPresetId = "manual"
+    elseif state == Functions.ZOOM_STATE_FISHING then
+        targetDistanceKey = "fishingZoomFactor"
+        targetYards = NormalizeTargetYards(db.fishingZoomFactor or 12)
         targetSourceType = "manual"
         targetPresetId = "manual"
     elseif state == Functions.ZOOM_STATE_HOUSE then
@@ -3605,6 +3625,12 @@ function Functions:ShouldApplyOptionImmediately(key)
         return state == Functions.ZOOM_STATE_CITY
     elseif key == "interactionZoomFactor" then
         return state == Functions.ZOOM_STATE_INTERACTION
+    elseif key == "teleportZoomFactor" then
+        return state == Functions.ZOOM_STATE_TELEPORT
+    elseif key == "fishingZoomFactor" then
+        return state == Functions.ZOOM_STATE_FISHING
+    elseif key == "fishingReturnDelay" then
+        return false
     elseif key == "indoorZoomFactor" then
         return state == Functions.ZOOM_STATE_INDOOR
     elseif key == "indoorReturnDelay" or key == "cityReturnDelay" then
@@ -3653,7 +3679,7 @@ end
 Functions.FORCE_APPLY_KEYS = {
     minZoomFactor = true, mountZoomFactor = true,
     indoorZoomFactor = true, interactionZoomFactor = true, houseZoomFactor = true,
-    cityZoomFactor = true,
+    cityZoomFactor = true, teleportZoomFactor = true, fishingZoomFactor = true,
 }
 function Functions:GetOptionApplyReason(key)
     if self.FORCE_APPLY_KEYS[key] or COMBAT_CONTEXT_BY_DISTANCE_KEY[key] then
@@ -3706,6 +3732,11 @@ function Functions:UpdateSmartZoomState(event)
     local newState, targetYards, snapshot = ComputeDesiredState(db)
     local capYards = Functions:GetSmartZoomCapYards(db, targetYards)
     local transitionTime = db.zoomTransitionTime or 0.5
+    if newState == Functions.ZOOM_STATE_TELEPORT then
+        -- Arrive as the teleport happens, not half a second into the cast.
+        local _, castLeft = Functions:GetTeleportCast()
+        if castLeft and castLeft > transitionTime then transitionTime = castLeft end
+    end
 
     if CameraStateController and CameraStateController.SetState then
         CameraStateController:SetState(newState, targetYards, snapshot and snapshot.resolvedContext, event or "smart_zoom")
@@ -3851,6 +3882,10 @@ function Functions:UpdateSmartZoomState(event)
             -- back in on every hand-over.
             returnKind = "interaction"
             delay = Functions.INTERACTION_RETURN_DELAY or 0
+        elseif previousState == Functions.ZOOM_STATE_FISHING then
+            -- Time to cast the line again without the camera leaving.
+            returnKind = "fishing"
+            delay = db.fishingReturnDelay or 0
         elseif not Functions.IsCalmStepDown(previousState, newState) then
             -- Moving to a closer calm place (into an inn, a house) is instant.
             delay = 0
@@ -4256,6 +4291,145 @@ function Functions:ClearInteractions()
     for key in pairs(self._interactionOpen) do self._interactionOpen[key] = nil end
     self:RequestUpdate("combat-only")
     return true
+end
+
+-- =====================================================================
+-- TELEPORT AND FISHING (spell casts)
+-- =====================================================================
+-- Two activities DynamicCam has as situations (MIT, github.com/Mpstark/DynamicCam):
+-- casting a hearthstone or teleport moves the camera to its own distance over
+-- exactly the cast time, so it arrives when the teleport happens; channelling
+-- Fishing holds its own distance, with a short return delay so recasting the
+-- line does not pump the camera. Both are read live from the client on every
+-- pass (no stored state a lost event could leave behind).
+Functions.ZOOM_STATE_TELEPORT = "teleport"
+Functions.ZOOM_STATE_FISHING = "fishing"
+
+-- Hearthstones, teleports, portals of the player's own (not mage portals for
+-- others), class recalls and transporters. List from DynamicCam.
+Functions.TELEPORT_SPELLS = {
+    [556]=true, [3561]=true, [3562]=true, [3563]=true, [3565]=true, [3566]=true, [3567]=true, [8690]=true,
+    [18960]=true, [23442]=true, [23453]=true, [26373]=true, [32271]=true, [32272]=true, [33690]=true, [35715]=true,
+    [36890]=true, [36941]=true, [41234]=true, [49358]=true, [49359]=true, [49844]=true, [50977]=true, [53140]=true,
+    [54406]=true, [66238]=true, [67833]=true, [73324]=true, [75136]=true, [88342]=true, [88344]=true, [89157]=true,
+    [89158]=true, [89597]=true, [89598]=true, [94719]=true, [120145]=true, [126755]=true, [126892]=true, [132621]=true,
+    [132627]=true, [136508]=true, [140295]=true, [147985]=true, [163830]=true, [168487]=true, [168499]=true, [171253]=true,
+    [175608]=true, [176242]=true, [176248]=true, [189838]=true, [192084]=true, [192085]=true, [193669]=true, [193753]=true,
+    [193759]=true, [196079]=true, [196080]=true, [216016]=true, [222695]=true, [223352]=true, [223805]=true, [224869]=true,
+    [225428]=true, [225434]=true, [225435]=true, [225436]=true, [225440]=true, [227334]=true, [231504]=true, [231505]=true,
+    [248906]=true, [250796]=true, [262100]=true, [278244]=true, [278559]=true, [281403]=true, [281404]=true, [285362]=true,
+    [285424]=true, [286031]=true, [286331]=true, [286353]=true, [291981]=true, [292764]=true, [293840]=true, [296687]=true,
+    [298068]=true, [299083]=true, [299084]=true, [308742]=true, [311643]=true, [311678]=true, [311681]=true, [311704]=true,
+    [311705]=true, [311709]=true, [311711]=true, [311712]=true, [311749]=true, [311897]=true, [312372]=true, [324031]=true,
+    [325624]=true, [326064]=true, [335671]=true, [340200]=true, [340767]=true, [342122]=true, [344587]=true, [345393]=true,
+    [346167]=true, [346168]=true, [346170]=true, [346171]=true, [346173]=true, [363799]=true, [366945]=true, [367013]=true,
+    [368788]=true, [375357]=true, [386379]=true, [391042]=true, [395277]=true, [398099]=true, [401802]=true, [410148]=true,
+    [412555]=true, [418549]=true, [420418]=true, [422284]=true, [426620]=true, [438606]=true, [441154]=true, [446540]=true,
+    [448126]=true, [449508]=true, [450410]=true, [460271]=true, [463481]=true, [1217281]=true, [1220729]=true, [1221356]=true,
+    [1221357]=true, [1221359]=true, [1221360]=true, [1225967]=true, [1225969]=true, [1233637]=true, [1240219]=true, [1242509]=true,
+    [1250878]=true, [1255801]=true, [1258476]=true, [1258484]=true, [1259190]=true, [1261979]=true, [1265142]=true, [1270311]=true,
+    [1270583]=true, [1270814]=true, [1271410]=true, [1273401]=true,
+}
+
+-- Fishing ranks on Classic and the Retail channel. The spell name is compared
+-- too, so a rank or variant missing here still counts.
+Functions.FISHING_SPELLS = {
+    [7620]=true, [7731]=true, [7732]=true, [18248]=true, [33095]=true,
+    [51294]=true, [88868]=true, [131474]=true, [131476]=true, [131490]=true,
+}
+
+local function PlainValue(value)
+    if Compat.IsSecret and Compat.IsSecret(value) then return nil end
+    return Compat.Plain and Compat.Plain(value) or value
+end
+
+function Functions:GetFishingSpellName()
+    if self._fishingSpellName then return self._fishingSpellName end
+    local name
+    if _G.C_Spell and type(_G.C_Spell.GetSpellName) == "function" then
+        local ok, value = pcall(_G.C_Spell.GetSpellName, 7620)
+        if ok then name = PlainValue(value) end
+    end
+    if type(name) ~= "string" and type(_G.GetSpellInfo) == "function" then
+        local ok, value = pcall(_G.GetSpellInfo, 7620)
+        if ok then name = PlainValue(value) end
+    end
+    if type(name) == "string" and name ~= "" then self._fishingSpellName = name end
+    return self._fishingSpellName
+end
+
+-- A finished teleport holds the distance this long: the cast ends a moment
+-- before the loading screen (or the jump), and turning the camera back in
+-- between looked like a twitch.
+Functions.TELEPORT_HOLD_SECONDS = 1
+
+-- true, seconds left of the cast; false when no teleport is being cast.
+function Functions:GetTeleportCast()
+    local now = GetTime and GetTime() or 0
+    if type(UnitCastingInfo) ~= "function" then return false end
+    local ok, name, _, _, _, endMs, _, _, _, spellID = pcall(UnitCastingInfo, "player")
+    if not ok or PlainValue(name) == nil then
+        if (self._teleportHoldUntil or 0) > now then return true, 0 end
+        return false
+    end
+    spellID = PlainValue(spellID)
+    if type(spellID) ~= "number" or not self.TELEPORT_SPELLS[spellID] then return false end
+    endMs = PlainValue(endMs)
+    local remaining = type(endMs) == "number" and (endMs / 1000 - now) or nil
+    if remaining and remaining < 0 then remaining = 0 end
+    return true, remaining
+end
+
+function Functions:IsFishingActive()
+    if type(UnitChannelInfo) ~= "function" then return false end
+    local ok, name, _, _, _, _, _, _, spellID = pcall(UnitChannelInfo, "player")
+    if not ok then return false end
+    spellID = PlainValue(spellID)
+    if type(spellID) == "number" and self.FISHING_SPELLS[spellID] then return true end
+    name = PlainValue(name)
+    if type(name) ~= "string" then return false end
+    return name == self:GetFishingSpellName()
+end
+
+function Functions:CastZoomEnabled(db)
+    return db and (db.teleportZoom or db.fishingZoom) and (db.autoCombatZoom or db.autoMountZoom) and true or false
+end
+
+-- UNIT_SPELLCAST_* of the player. A low-frequency watch backs the events up
+-- while a cast state is active (a lost STOP must not leave the camera there).
+function Functions:OnPlayerCastEvent(event, spellID)
+    local db = DB()
+    if not self:CastZoomEnabled(db) then return end
+    spellID = PlainValue(spellID)
+    if event == "UNIT_SPELLCAST_SUCCEEDED" and type(spellID) == "number" and self.TELEPORT_SPELLS[spellID]
+        and currentZoomState == self.ZOOM_STATE_TELEPORT then
+        self._teleportHoldUntil = (GetTime and GetTime() or 0) + self.TELEPORT_HOLD_SECONDS
+    elseif event == "UNIT_SPELLCAST_START" then
+        self._teleportHoldUntil = nil
+    end
+    self:RequestUpdate("combat-only")
+    self:EnsureCastWatch()
+end
+
+function Functions:EnsureCastWatch()
+    if self._castWatchRunning or not (C_Timer and C_Timer.After) then return end
+    self._castWatchRunning = true
+    local function tick()
+        local db = DB()
+        local state = currentZoomState
+        local inCastState = state == self.ZOOM_STATE_TELEPORT or state == self.ZOOM_STATE_FISHING
+        local enabled = self:CastZoomEnabled(db)
+        local desired = enabled and ((db.teleportZoom and self:GetTeleportCast() and self.ZOOM_STATE_TELEPORT)
+            or (db.fishingZoom and self:IsFishingActive() and self.ZOOM_STATE_FISHING)) or nil
+        if not inCastState and not desired then
+            self._castWatchRunning = false
+            return
+        end
+        -- The camera still holds a cast state the client no longer reports.
+        if inCastState and state ~= desired then self:RequestUpdate("combat-only") end
+        C_Timer.After(0.5, tick)
+    end
+    C_Timer.After(0.5, tick)
 end
 
 -- =====================================================================
