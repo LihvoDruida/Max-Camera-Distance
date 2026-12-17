@@ -855,8 +855,41 @@ local BARBER_CASES = {
     end, noCloseEvent = true },
 }
 
+-- Smart Zoom switched off while something held the camera (a held peek,
+-- the barbershop): the switch to manual mode must still happen afterwards.
+local function CheckSmartOffWhilePaused(fl, mode)
+    for _, holder in ipairs({ "peek", "barbershop" }) do
+        local label = ("[smart zoom off while %s] %s/%s"):format(holder, fl, mode)
+        local ok, err = pcall(function()
+            local sim = NewSim(fl, { cvarDelivery = mode, restricted = Emu.FLAVORS[fl].modern })
+            sim:SetOption("autoCombatZoom", true)
+            sim:SetOption("autoMountZoom", true)
+            sim:SetOption("mountZoomFactor", 33)
+            sim:SetOption("swimZoom", true)
+            sim:Advance(6)
+            sim:SetSwimming(true); sim:Advance(3)
+            Check(sim.ns.CameraStateController:GetState() == "swimming", label .. ": swimming first")
+            if holder == "peek" then sim:Binding("MAXCAMDIST_PEEK", "down") else sim:OpenBarberShop() end
+            sim:Advance(1)
+            sim:SetOption("autoCombatZoom", false)
+            sim:SetOption("autoMountZoom", false)
+            sim:Advance(1)
+            sim:SetSwimming(false)
+            if holder == "peek" then sim:Binding("MAXCAMDIST_PEEK", "up") else sim:CloseBarberShop() end
+            sim:Advance(5)
+            local st = sim.ns.CameraStateController:GetState()
+            Check(st == "manual", label .. ": manual mode once the camera is free", tostring(st))
+            SettledInvariants(sim, label)
+        end)
+        Check(ok, label .. ": case ran to completion", err)
+    end
+end
+
 local function RunBarbershop()
     Suite("barbershop", "Перукарня: камера гри без втручання, відновлення позиції після виходу")
+    for _, fl in ipairs(Emu.FLAVOR_ORDER) do
+        for _, mode in ipairs(DELIVERY) do CheckSmartOffWhilePaused(fl, mode) end
+    end
     local variants = {
         { name = "default" },
         { name = "reactive+shoulder", opts = { reactiveZoom = true, enableShoulderOutOfCombat = true, enableDynamicPitch = true } },
