@@ -5,13 +5,13 @@
 справжні файли аддона в порядку TOC/XML і моделює combat lockdown, захищені фрейми, secret values
 та синхронну й відкладену доставку `CVAR_UPDATE` на клієнтах Retail, Classic Era, TBC, Titan, Mists і Forever.
 
-**Разом: 35137 перевірок пройдено, 0 провалено.**
+**Разом: 35475 перевірок пройдено, 0 провалено.**
 
 | Набір | Опис | Пройдено | Провалено |
 |---|---|---:|---:|
 | static | Статичний аналіз (компіляція Lua 5.1, ліміти байткоду, глобали, локалізація, TOC/XML) | 927 | 0 |
 | load | Завантаження та вхід у гру на всіх клієнтах (sync/deferred CVAR_UPDATE, secret values) | 398 | 0 |
-| scenarios | Сценарії взаємодії з грою (усі клієнти × синхронна/відкладена доставка CVAR_UPDATE) | 3908 | 0 |
+| scenarios | Сценарії взаємодії з грою (усі клієнти × синхронна/відкладена доставка CVAR_UPDATE) | 4246 | 0 |
 | interactions | Вікна NPC: відкриття, автоматичне закриття, втрачені/чужі/secret події HIDE | 10252 | 0 |
 | casts | Телепорт (камінь повернення), рибалка і плавання: дистанція, час касту, затримки, втрачені події | 2440 | 0 |
 | barbershop | Перукарня: камера гри без втручання, відновлення позиції після виходу | 2832 | 0 |
@@ -238,8 +238,61 @@ Forever 1.60.1. Кожен виклик `C_*`, глобальна функція
 
 Фазер тепер знає про телепорт, рибалку, плавання й перукарню. Випадкові події
 вікон NPC відповідають тому, що клієнт справді надсилає, а невдалий прогін
-виводить послідовність дій. Перевірено 20 базових seed (≈2900 прогонів, зокрема
+виводить послідовність дій. Перевірено 21 базовий seed (≈2400 прогонів, зокрема
 по 500 кроків): 0 помилок.
+
+## Глибока перевірка модулів за версіями (17.12.2026)
+
+Новий `tools/ui_source_audit.py` для кожного клієнта визначає файли інтерфейсу
+Blizzard, які той справді завантажує: вибір TOC за суфіксом, `AllowLoadGameType` /
+`ExcludeLoadGameType` (для всього TOC і для окремих файлів), теки `[Game]`/`[Family]`,
+XML-включення. Гілки Classic містять код усіх класичних версій одразу, тому без цього
+висновки про Classic були б хибними. Перевірено модулі: житло, профіль за
+спеціалізацією, трекер квестів, аури, форми, вікна NPC (`Enum.PlayerInteractionType`
+збігається на всіх 6 клієнтах), касти, перукарня, панель налаштувань, CVar.
+
+22. **Опції житла на клієнтах без житла** (`Functions.lua`). `SupportsHousing()`
+    вмикав сторінку житла, якщо в клієнті є `C_Housing.IsInsideHouse`. Але цей API є в
+    рушії всіх клієнтів: документація API Classic його містить, мінімапа Forever викликає
+    його без перевірки. Інтерфейс житла Blizzard завантажує лише Retail
+    (`Blizzard_Housing*`: `AllowLoadGameType standard`). Тепер житло підтримується
+    лише на Retail. Тест «house distance only where houses exist» × 6 клієнтів.
+23. **Mists: профіль не перемикався при зміні спеціалізації** (`Core.lua`). Вибір іншої
+    спеціалізації в межах тієї самої групи талантів у Mists надсилає лише
+    `PLAYER_SPECIALIZATION_CHANGED`: жоден файл інтерфейсу Mists не використовує
+    `ACTIVE_PLAYER_SPECIALIZATION_CHANGED`. Аддон слухав лише `ACTIVE_*`. Тепер
+    слухає й `PLAYER_SPECIALIZATION_CHANGED` (лише гравця). Тест «profile per
+    specialization follows the client's events» (раніше профілю за спеціалізацією
+    тест не перевіряв зовсім).
+24. **Forever: WOW_PROJECT_ID = 18, а не 1** (`Compat.lua`, `tools/official_clients.json`).
+    `Blizzard_ProjectConstants/Camelot/ProjectConstants.lua` виставляє
+    `WOW_PROJECT_ID = WOW_PROJECT_CAMELOT` (18). Каталог, коментарі й емулятор
+    стверджували 1. Розпізнавання працювало завдяки маркеру з TOC; тепер
+    `WOW_PROJECT_CAMELOT` — ще один сигнал Forever, а каталог виправлено.
+
+Емулятор наближено до реальних клієнтів (раніше тести перевіряли не те):
+- `C_Housing`/`C_HouseEditor` та події житла, ковзання, геймпада, `ACTIVE_PLAYER_SPECIALIZATION_CHANGED`
+  є на всіх клієнтах (вони є в документації API кожної гілки);
+- `C_SpecializationInfo.GetActiveSpecGroup` є скрізь (Forever покладається саме на
+  нього: глобального `GetActiveTalentGroup` його інтерфейс не використовує);
+- `CameraReduceUnexpectedMovement` і `SoftTargetIconGameObject` є й на Classic;
+- `GetShapeshiftFormInfo` скрізь повертає `(texture, isActive, isCastable, spellID)`;
+- `sim:ChangeSpec` надсилає ті події, які надсилає кожен клієнт.
+
+Перевірено й залишено як є:
+- трекер квестів: Mists має `C_QuestLog.GetNumQuestWatches`, але не
+  `GetQuestIDForQuestWatchIndex`, тож аддон правильно бере глобальний API Classic;
+- аури: на Era/TBC/Titan інтерфейс не використовує `GetPlayerAuraBySpellID`, запасний
+  шлях через `UnitBuff` працює;
+- опції CVar (комфортний режим, силует, іконки м'якої цілі, ActionCam, туман Forever)
+  визначаються наявністю CVar під час роботи (`HasCVar`).
+
+Не вдалося перевірити (немає доступу до warcraft.wiki.gg і version.battle.net):
+- який суфікс TOC обирає клієнт Forever. Він розпізнає `_Mainline` (Blizzard_WorldMap
+  у Forever має лише `_Mainline.toc`), а чи знає `_Camelot` — невідомо. Якщо Forever
+  завантажить `_Mainline.toc`, аддон усе одно розпізнає Forever (версія 1.60,
+  Interface 16001, project 18), але клієнт може вважати аддон застарілим;
+- поточний build Forever (у каталозі 71346, у дзеркалі інтерфейсу — 71427).
 
 ## Обмеження
 
