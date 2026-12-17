@@ -604,8 +604,11 @@ function Emu.New(opts)
     env.GameFontNormal, env.GameFontHighlight, env.GameFontHighlightSmall, env.GameFontNormalLarge = {}, {}, {}, {}
     env.GameFontDisable, env.GameFontNormalSmall, env.ChatFontNormal = {}, {}, {}
     env.CloseAllWindows = function() return false end
-    env.StaticPopup_Show = function() end
-    env.StaticPopup_Hide = function() end
+    -- Shown popups by name. The client raises the experimental-camera warning
+    -- whenever a test_* CVar is turned on; its Disable button resets them all.
+    sim.popups = {}
+    env.StaticPopup_Show = function(which) if which then sim.popups[which] = true end end
+    env.StaticPopup_Hide = function(which) if which then sim.popups[which] = nil end end
     env.IsShiftKeyDown = function() return false end
 
     -- --------------------------------------------------------- hooks
@@ -671,6 +674,9 @@ function Emu.New(opts)
         spec.value = str
         sim.writes[#sim.writes + 1] = { name = spec.name, value = str, at = sim.now }
         if spec.name == "cameraDistanceMaxZoomFactor" then sim:ClampZoomToCap() end
+        if old ~= str and spec.name:sub(1, 5) == "test_" and str ~= spec.default then
+            env.StaticPopup_Show("EXPERIMENTAL_CVAR_WARNING")
+        end
         if old ~= str then
             if sim.cvarDelivery == "sync" then
                 sim:Fire("CVAR_UPDATE", spec.name, str)
