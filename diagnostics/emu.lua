@@ -798,7 +798,15 @@ function Emu.New(opts)
     env.UnitOnTaxi = function() return W.taxi end
     env.UnitIsPVP = function() return S(W.pvpFlag) end
     env.UnitName = function() return "Tester" end
-    env.UnitGUID = function() return "Player-1-0001" end
+    env.UnitGUID = function(u)
+        if u == "npc" then
+            if not (W.npcID and sim.npcUnitExists and sim.npcUnitExists()) then return nil end
+            local guid = "Creature-0-1-0-1-" .. W.npcID .. "-0000000001"
+            if sim.restricted and W.secretNpcGUID then return Secret(guid) end
+            return guid
+        end
+        return "Player-1-0001"
+    end
     env.UnitClass = function() return "Druid", "DRUID", 11 end
     env.UnitRace = function() return "Night Elf", "NightElf", 4 end
     env.UnitSex = function() return 3 end
@@ -1081,7 +1089,7 @@ function Emu.New(opts)
     env.MailFrame:Hide()
     local NPC_LESS = { [17] = true } -- mailbox is an object, not a unit
     local function npcUnitExists()
-        for t in pairs(W.interactions) do if not NPC_LESS[t] then return true end end
+        for t in pairs(W.interactions) do if not NPC_LESS[t] or W.npcUnit then return true end end
         return false
     end
     sim.npcUnitExists = npcUnitExists
@@ -1090,6 +1098,10 @@ function Emu.New(opts)
     function sim:OpenInteraction(t, o)
         o = o or {}
         W.interactions[t] = true
+        -- o.npcID: who the window belongs to (UnitGUID("npc")); o.npcUnit:
+        -- the "npc" unit exists even for a mailbox (one that rides a mount).
+        W.npcID = o.npcID
+        W.npcUnit = o.npcUnit
         if t == 17 then env.MailFrame:Show() end
         if o.event ~= false then self:Fire("PLAYER_INTERACTION_MANAGER_FRAME_SHOW", o.reportType or t) end
     end

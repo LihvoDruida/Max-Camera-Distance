@@ -567,12 +567,59 @@ local function CheckInteractionHandOver(fl, mode, extra)
     end
 end
 
+-- Vendors and mailboxes that ride on the player's own mount (yak, brutosaur):
+-- the camera keeps the mount distance instead of diving into the model.
+local function CheckMountServiceNpc(fl, mode)
+    local cases = {
+        { "own yak vendor from the saddle", 460, 5, 62822, false, 33 },
+        { "own brutosaur mailbox from the saddle", 2265, 17, 231086, false, 33 },
+        { "own brutosaur auctioneer from the saddle", 2265, 21, 231085, false, 33 },
+        { "another player's yak vendor", 1, 5, 62822, false, 8 },
+        { "yak vendor on foot", nil, 5, 62822, false, 8 },
+        { "ordinary vendor from the yak", 460, 5, 12345, false, 8 },
+        { "own yak vendor, secret GUID", 460, 5, 62822, true, 8 },
+    }
+    for _, c in ipairs(cases) do
+        local label = ("[mount NPC: %s] %s/%s"):format(c[1], fl, mode)
+        if not c[5] or Emu.FLAVORS[fl].modern then
+            local ok, err = pcall(function()
+                local sim = NewSim(fl, { cvarDelivery = mode, restricted = Emu.FLAVORS[fl].modern })
+                sim:SetOption("autoCombatZoom", true)
+                sim:SetOption("autoMountZoom", true)
+                sim:SetOption("mountZoomFactor", 33)
+                sim:SetOption("interactionZoom", true)
+                sim:SetOption("interactionZoomFactor", 8)
+                sim:Advance(6)
+                local base = sim:Zoom()
+                if c[2] then sim:Mount(c[2]); sim:Advance(5) end
+                local before = sim:Zoom()
+                local want = c[6]
+                -- Without a mount journal the mount cannot be compared, so any
+                -- mount counts (those mounts do not exist on such clients).
+                if c[2] == 1 and not (sim.env.C_MountJournal and sim.env.C_MountJournal.GetMountInfoByID) then want = 33 end
+                sim.world.secretNpcGUID = c[5]
+                sim:OpenInteraction(c[3], { npcID = c[4], npcUnit = true }); sim:Advance(3)
+                Check(near(sim:Zoom(), want, 0.4), label .. ": distance while the window is open",
+                    ("zoom=%.2f want=%.2f"):format(sim:Zoom(), want))
+                sim:CloseInteraction(c[3]); sim:Advance(6)
+                Check(near(sim:Zoom(), before, 0.6), label .. ": distance after the window closed",
+                    ("zoom=%.2f want=%.2f"):format(sim:Zoom(), before))
+                if c[2] then sim:Dismount(); sim:Advance(8) end
+                Check(near(sim:Zoom(), base, 0.6), label .. ": back to Normal Distance", ("zoom=%.2f"):format(sim:Zoom()))
+                SettledInvariants(sim, label)
+            end)
+            Check(ok, label .. ": case ran to completion", err)
+        end
+    end
+end
+
 local function RunInteractions()
     Suite("interactions", "Вікна NPC: відкриття, автоматичне закриття, втрачені/чужі/secret події HIDE")
     for _, fl in ipairs(Emu.FLAVOR_ORDER) do
         for _, mode in ipairs(DELIVERY) do
             CheckInteractionHandOver(fl, mode)
             CheckInteractionHandOver(fl, mode, { noInteractionManager = true })
+            CheckMountServiceNpc(fl, mode)
         end
     end
     local variants = {
