@@ -705,6 +705,53 @@ local CAST_CASES = {
         sim:StopChannel(); sim:Advance(3)
         return base
     end },
+    { "swimming holds its distance", function(sim, base)
+        sim:SetSwimming(true); sim:Advance(2)
+        Check(near(sim:Zoom(), 14, 0.6), "swimming distance", ("zoom=%.2f"):format(sim:Zoom()))
+        sim:SetSwimming(false); sim:Advance(0.5)
+        Check(near(sim:Zoom(), 14, 0.3), "still there during the return delay", ("zoom=%.2f"):format(sim:Zoom()))
+        sim:Advance(5)
+        return base
+    end },
+    { "bobbing at the surface does not pump the camera", function(sim, base)
+        sim:SetSwimming(true); sim:Advance(2)
+        local worst = 0
+        for _ = 1, 8 do
+            sim:SetSwimming(false); sim:Advance(0.4)
+            worst = math.max(worst, math.abs(sim:Zoom() - 14))
+            sim:SetSwimming(true); sim:Advance(0.4)
+            worst = math.max(worst, math.abs(sim:Zoom() - 14))
+        end
+        Check(worst < 0.5, "camera stays at the swimming distance", ("worst drift=%.2f"):format(worst))
+        sim:SetSwimming(false); sim:Advance(6)
+        return base
+    end },
+    { "swimming mount: water, then dry land still mounted", function(sim, base)
+        sim:Mount(1); sim:Advance(4)
+        Check(near(sim:Zoom(), 33, 0.6), "mount distance on land", ("zoom=%.2f"):format(sim:Zoom()))
+        sim:SetSwimming(true); sim:Advance(3)
+        Check(near(sim:Zoom(), 14, 0.6), "swimming wins over the mount", ("zoom=%.2f"):format(sim:Zoom()))
+        sim:SetSwimming(false); sim:Advance(4)
+        Check(near(sim:Zoom(), 33, 0.6), "back to the mount distance", ("zoom=%.2f"):format(sim:Zoom()))
+        sim:Dismount(); sim:Advance(8)
+        return base
+    end },
+    { "combat in the water", function(sim, base)
+        sim:SetSwimming(true); sim:Advance(2)
+        sim:EnterCombat(); sim:Advance(3)
+        Check(near(sim:Zoom(), 30, 0.6), "combat distance", ("zoom=%.2f"):format(sim:Zoom()))
+        sim:LeaveCombat(); sim:Advance(10)
+        Check(near(sim:Zoom(), 14, 0.6), "back to the swimming distance", ("zoom=%.2f"):format(sim:Zoom()))
+        sim:SetSwimming(false); sim:Advance(6)
+        return base
+    end },
+    { "swimming switched off", function(sim, base)
+        sim:SetOption("swimZoom", false); sim:Advance(1)
+        sim:SetSwimming(true); sim:Advance(2)
+        Check(near(sim:Zoom(), base, 0.3), "no swimming zoom", ("zoom=%.2f"):format(sim:Zoom()))
+        sim:SetSwimming(false); sim:Advance(2)
+        return base
+    end },
     { "secret cast data is ignored", function(sim, base)
         sim.world.secretCasts = true
         sim:CastSpell(8690, 3); sim:Advance(1)
@@ -716,7 +763,7 @@ local CAST_CASES = {
 }
 
 local function RunCasts()
-    Suite("casts", "Телепорт (камінь повернення) і рибалка: дистанція, час касту, затримка, втрачені події")
+    Suite("casts", "Телепорт (камінь повернення), рибалка і плавання: дистанція, час касту, затримки, втрачені події")
     for _, fl in ipairs(Emu.FLAVOR_ORDER) do
         for _, mode in ipairs(DELIVERY) do
             for _, c in ipairs(CAST_CASES) do
@@ -732,6 +779,11 @@ local function RunCasts()
                         sim:SetOption("fishingZoom", true)
                         sim:SetOption("fishingZoomFactor", 12)
                         sim:SetOption("fishingReturnDelay", 1)
+                        sim:SetOption("autoMountZoom", true)
+                        sim:SetOption("mountZoomFactor", 33)
+                        sim:SetOption("swimZoom", true)
+                        sim:SetOption("swimZoomFactor", 14)
+                        sim:SetOption("swimReturnDelay", 1)
                         sim:Advance(6)
                         local base = sim:Zoom()
                         local saved = Check
@@ -744,7 +796,8 @@ local function RunCasts()
                                 ("zoom=%.2f want=%.2f"):format(sim:Zoom(), want))
                         end
                         local state = sim.ns.CameraStateController:GetState()
-                        Check(state ~= "teleport" and state ~= "fishing", label .. ": state left the cast", tostring(state))
+                        Check(state ~= "teleport" and state ~= "fishing" and state ~= "swimming",
+                            label .. ": state left the activity", tostring(state))
                         SettledInvariants(sim, label)
                     end)
                     Check(ok, label .. ": case ran to completion", err)

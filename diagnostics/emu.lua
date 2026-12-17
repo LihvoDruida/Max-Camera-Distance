@@ -1201,6 +1201,8 @@ function Emu.New(opts)
         self:Fire("PLAYER_FLAGS_CHANGED", "player")
     end
     function sim:SetIndoors(v) W.indoors = v and true or false; self:Fire("ZONE_CHANGED_INDOORS") end
+    -- Entering or leaving water fires no event of its own on any client.
+    function sim:SetSwimming(v) W.swimming = v and true or false end
     function sim:SetResting(v) W.resting = v and true or false; self:Fire("PLAYER_UPDATE_RESTING") end
     function sim:Party(n, combat)
         W.party, W.raid, W.members = n > 0, false, {}
