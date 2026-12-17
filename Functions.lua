@@ -4271,8 +4271,8 @@ end
 if type(hooksecurefunc) == "function" then
     for _, name in ipairs({ "CameraZoomIn", "CameraZoomOut" }) do
         if type(_G[name]) == "function" then
-            hooksecurefunc(name, function(_, marker)
-                if marker ~= true then Functions:NotePlayerZoom() end
+            hooksecurefunc(name, function(increments, marker)
+                if marker ~= true and tonumber(increments) ~= 0 then Functions:NotePlayerZoom() end
             end)
         end
     end
