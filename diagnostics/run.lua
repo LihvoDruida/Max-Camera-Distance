@@ -631,6 +631,129 @@ local function CheckMountServiceNpc(fl, mode)
     end
 end
 
+-- Teleport (hearthstone) casts and Fishing, the two DynamicCam situations.
+local CAST_CASES = {
+    { "hearthstone arrives as the cast ends", function(sim, base)
+        sim:CastSpell(8690, 10); sim:Advance(5)
+        local mid = sim:Zoom()
+        Check(mid < base - 0.5 and mid > 6.5, "camera still on its way at half the cast",
+            ("zoom=%.2f base=%.2f"):format(mid, base))
+        sim:Advance(4.95)
+        Check(near(sim:Zoom(), 6, 0.6), "camera at the teleport distance when the cast ends", ("zoom=%.2f"):format(sim:Zoom()))
+        sim:Advance(0.6)
+        Check(near(sim:Zoom(), 6, 0.3), "held through the teleport moment", ("zoom=%.2f"):format(sim:Zoom()))
+        sim:Advance(6)
+        return base
+    end },
+    { "interrupted hearthstone returns the camera", function(sim, base)
+        sim:CastSpell(8690, 10); sim:Advance(3)
+        sim:InterruptCast(); sim:Advance(6)
+        return base
+    end },
+    { "a teleport whose end event is lost", function(sim, base)
+        sim:CastSpell(556, 3, { endEvent = false }); sim:Advance(3.2)
+        sim:Advance(6)
+        return base
+    end },
+    { "another spell does not move the camera", function(sim, base)
+        sim:CastSpell(133, 2); sim:Advance(1)
+        Check(near(sim:Zoom(), base, 0.3), "no zoom for a fireball", ("zoom=%.2f"):format(sim:Zoom()))
+        sim:Advance(3)
+        return base
+    end },
+    { "combat during a hearthstone wins", function(sim, base)
+        sim:CastSpell(8690, 10); sim:Advance(2)
+        sim:EnterCombat(); sim:InterruptCast(); sim:Advance(3)
+        Check(near(sim:Zoom(), 30, 0.6), "combat distance", ("zoom=%.2f"):format(sim:Zoom()))
+        sim:LeaveCombat(); sim:Advance(10)
+        return base
+    end },
+    { "fishing holds its distance", function(sim, base)
+        sim:StartChannel(131476); sim:Advance(3)
+        Check(near(sim:Zoom(), 12, 0.6), "fishing distance", ("zoom=%.2f"):format(sim:Zoom()))
+        sim:StopChannel(); sim:Advance(0.5)
+        Check(near(sim:Zoom(), 12, 0.3), "still there during the return delay", ("zoom=%.2f"):format(sim:Zoom()))
+        sim:StartChannel(131476); sim:Advance(2)
+        Check(near(sim:Zoom(), 12, 0.3), "recast keeps the camera still", ("zoom=%.2f"):format(sim:Zoom()))
+        sim:StopChannel(); sim:Advance(5)
+        return base
+    end },
+    { "fishing by spell name (Classic rank)", function(sim, base)
+        sim:StartChannel(18248, 21, { name = "Fishing" }); sim:Advance(3)
+        Check(near(sim:Zoom(), 12, 0.6), "fishing distance", ("zoom=%.2f"):format(sim:Zoom()))
+        sim:StopChannel(); sim:Advance(5)
+        return base
+    end },
+    { "fishing with a lost CHANNEL_STOP", function(sim, base)
+        sim:StartChannel(131476); sim:Advance(3)
+        sim:StopChannel({ event = false }); sim:Advance(6)
+        return base
+    end },
+    { "the player zooms while fishing", function(sim, base)
+        sim:StartChannel(131476); sim:Advance(3)
+        sim:Wheel(4); sim:Advance(2)
+        sim:StopChannel(); sim:Advance(5)
+        return base
+    end },
+    { "teleport and fishing switched off", function(sim, base)
+        sim:SetOption("teleportZoom", false); sim:SetOption("fishingZoom", false); sim:Advance(1)
+        sim:CastSpell(8690, 3); sim:Advance(1)
+        Check(near(sim:Zoom(), base, 0.3), "no teleport zoom", ("zoom=%.2f"):format(sim:Zoom()))
+        sim:Advance(3)
+        sim:StartChannel(131476); sim:Advance(2)
+        Check(near(sim:Zoom(), base, 0.3), "no fishing zoom", ("zoom=%.2f"):format(sim:Zoom()))
+        sim:StopChannel(); sim:Advance(3)
+        return base
+    end },
+    { "secret cast data is ignored", function(sim, base)
+        sim.world.secretCasts = true
+        sim:CastSpell(8690, 3); sim:Advance(1)
+        Check(near(sim:Zoom(), base, 0.3), "no zoom from unreadable data", ("zoom=%.2f"):format(sim:Zoom()))
+        sim:Advance(3)
+        sim.world.secretCasts = false
+        return base
+    end, modernOnly = true },
+}
+
+local function RunCasts()
+    Suite("casts", "Телепорт (камінь повернення) і рибалка: дистанція, час касту, затримка, втрачені події")
+    for _, fl in ipairs(Emu.FLAVOR_ORDER) do
+        for _, mode in ipairs(DELIVERY) do
+            for _, c in ipairs(CAST_CASES) do
+                if not c.modernOnly or Emu.FLAVORS[fl].modern then
+                    local label = ("[cast: %s] %s/%s"):format(c[1], fl, mode)
+                    local ok, err = pcall(function()
+                        local sim = NewSim(fl, { cvarDelivery = mode, restricted = Emu.FLAVORS[fl].modern })
+                        sim:SetOption("autoCombatZoom", true)
+                        sim:SetOption("ctxSlider_world", 30)
+                        sim:SetOption("combatMinZoom", 20)
+                        sim:SetOption("teleportZoom", true)
+                        sim:SetOption("teleportZoomFactor", 6)
+                        sim:SetOption("fishingZoom", true)
+                        sim:SetOption("fishingZoomFactor", 12)
+                        sim:SetOption("fishingReturnDelay", 1)
+                        sim:Advance(6)
+                        local base = sim:Zoom()
+                        local saved = Check
+                        Check = function(cond, name, detail) return saved(cond, label .. ": " .. name, detail) end
+                        local okCase, want = pcall(c[2], sim, base)
+                        Check = saved
+                        if not okCase then error(want, 0) end
+                        if c[1] ~= "the player zooms while fishing" then
+                            Check(near(sim:Zoom(), want, 0.6), label .. ": back to Normal Distance",
+                                ("zoom=%.2f want=%.2f"):format(sim:Zoom(), want))
+                        end
+                        local state = sim.ns.CameraStateController:GetState()
+                        Check(state ~= "teleport" and state ~= "fishing", label .. ": state left the cast", tostring(state))
+                        SettledInvariants(sim, label)
+                    end)
+                    Check(ok, label .. ": case ran to completion", err)
+                end
+            end
+        end
+    end
+end
+
 local function RunInteractions()
     Suite("interactions", "Вікна NPC: відкриття, автоматичне закриття, втрачені/чужі/secret події HIDE")
     for _, fl in ipairs(Emu.FLAVOR_ORDER) do
@@ -1105,7 +1228,7 @@ end
 local started = os.clock()
 local plan = {
     { "static", RunStatic }, { "load", RunLoad }, { "scenarios", RunScenarios },
-    { "interactions", RunInteractions }, { "transitions", RunTransitions }, { "fuzz", RunFuzz },
+    { "interactions", RunInteractions }, { "casts", RunCasts }, { "transitions", RunTransitions }, { "fuzz", RunFuzz },
 }
 for _, step in ipairs(plan) do
     if not opts.only or opts.only == step[1] then
