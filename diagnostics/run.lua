@@ -231,6 +231,24 @@ Scenario("mount zoom does not change saved Max Distance", function(sim, label)
     SettledInvariants(sim, label, { maxZoomFactor = 20 })
 end)
 
+Scenario("Dracthyr Soar counts as a flying travel form", function(sim, label)
+    sim:SetOption("autoMountZoom", true)
+    sim:SetOption("mountZoomFactor", 33)
+    sim:Advance(4)
+    local base = sim:Zoom()
+    for _, mode in ipairs({ "all", "flying", "forms" }) do
+        for _, aura in ipairs({ 369536, 430747 }) do
+            sim:SetOption("mountZoomMode", mode); sim:Advance(1)
+            local l = ("%s: Soar %d, mode %s"):format(label, aura, sim.ns.Database.db.profile.mountZoomMode)
+            sim.world.auras[aura] = true; sim:Fire("UNIT_AURA", "player"); sim:Advance(4)
+            Check(near(sim:Zoom(), 33, 0.6), l .. ": mount distance while soaring", ("zoom=%.2f"):format(sim:Zoom()))
+            sim.world.auras[aura] = nil; sim:Fire("UNIT_AURA", "player"); sim:Advance(8)
+            Check(near(sim:Zoom(), base, 0.6), l .. ": back after landing", ("zoom=%.2f"):format(sim:Zoom()))
+        end
+    end
+    SettledInvariants(sim, label)
+end)
+
 Scenario("combat zoom in and out", function(sim, label)
     sim:SetOption("maxZoomFactor", sim.maxYards)
     sim:SetOption("autoCombatZoom", true)
