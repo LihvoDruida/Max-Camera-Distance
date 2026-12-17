@@ -1653,7 +1653,7 @@ local function ApplyZoomTransition(targetYards, transitionTime, capYards)
             -- If state changed since scheduling, ignore (prevents stale restore)
             if myToken ~= stateToken then return end
             runtimeCache.pendingZoomCap = nil
-            if not Functions:IsHouseEditorActive() then ApplyZoomCap(capYards) end
+            if not Functions:IsGameCameraActive() then ApplyZoomCap(capYards) end
         end)
         runtimeCache.pendingZoomCap = transitionTimer and capYards or nil
     else
@@ -2682,6 +2682,7 @@ local function CanEnterAfkMode(db)
     end
 
     if Functions:IsHouseEditorActive() then return false, "house_editor" end
+    if Functions:IsBarberShopActive() then return false, "barbershop" end
 
     if not IsPlayerAFKSafe() then
         return false, "not_afk"
@@ -3029,6 +3030,9 @@ end
 function Functions:ApplyShoulderOffset(force)
     local db = DB()
     if not db then return false, false end
+    -- The barber camera is framed by the game; a preview must not shift it.
+    -- Closing the shop refreshes the offset.
+    if self:IsBarberShopActive() then return false, false end
 
     if raceFirstPersonApplied or not shoulderHandlerFrame:IsShown() then
         shoulderHandlerFrame.lastZoom = -1
@@ -3732,7 +3736,7 @@ function Functions:UpdateSmartZoomState(event)
     -- AFK zoom has its own distance and entry snapshot. Queued world/combat
     -- updates must not replace that target or overwrite normal-state history.
     -- A held peek owns the camera the same way until the key is released.
-    if afkActive or Functions._peek or Functions:IsHouseEditorActive() then return end
+    if afkActive or Functions._peek or Functions:IsGameCameraActive() then return end
     local db = DB()
     Functions:RefreshIndoorWatch(db)
     if not db then return end
@@ -3939,7 +3943,7 @@ function Functions:UpdateSmartZoomState(event)
             if myToken ~= stateToken then return end
             -- The house editor (or a peek) owns the camera now; closing it
             -- re-applies the state, so this delayed return has nothing to do.
-            if Functions._peek or Functions:IsHouseEditorActive() then return end
+            if Functions._peek or Functions:IsGameCameraActive() then return end
             pendingReturnInfo = nil
             if CameraStateController and CameraStateController.ClearPendingReturn then
                 CameraStateController:ClearPendingReturn()
@@ -4087,6 +4091,118 @@ function Functions:IsHouseEditorActive()
     local editor = _G.C_HouseEditor
     if type(editor) ~= "table" then return false end
     return SafeBoolCall(editor.IsHouseEditorActive)
+end
+
+-- =====================================================================
+-- BARBERSHOP
+-- =====================================================================
+-- The barbershop (and the mount/dragon customisation at the same chair) drives
+-- its own camera through C_BarberShop. MCD used to keep running there: queued
+-- passes and a pending combat/mount return moved the zoom, and every preview
+-- (UNIT_MODEL_CHANGED) rewrote the shoulder offset, pushing the barber camera
+-- sideways. While it is open MCD leaves the camera entirely alone - like the
+-- house editor - and on the way out puts the zoom back where it was before
+-- the player sat down. BARBER_SHOP_OPEN/CLOSE exist on every client.
+Functions.BARBER_RESTORE_DELAY = 0.15  -- let the client finish its own exit camera
+Functions.BARBER_RESTORE_TIME = 0.35
+
+function Functions:IsBarberShopActive()
+    local barber = self._barber
+    if not barber then return false end
+    -- A lost BARBER_SHOP_CLOSE must not pause the camera for good: once the
+    -- frame exists and has been hidden for a moment, the shop is closed.
+    local frame = _G.BarberShopFrame
+    if frame and type(frame.IsShown) == "function" then
+        local ok, shown = pcall(frame.IsShown, frame)
+        local now = GetTime and GetTime() or 0
+        if ok and shown == false and now - (barber.at or now) > 1 then
+            self:OnBarberShopClose("lost_close")
+            return false
+        end
+    end
+    return true
+end
+
+-- The game owns the camera: Smart Zoom, Reactive Zoom, peek and the shoulder
+-- offset keep their hands off it.
+function Functions:IsGameCameraActive()
+    return self:IsHouseEditorActive() or self:IsBarberShopActive()
+end
+
+function Functions:OnBarberShopOpen()
+    if self._barber then return end
+    local db = DB()
+    self._barber = {
+        at = GetTime and GetTime() or 0,
+        zoom = self:ReadCameraZoom(),
+        state = currentZoomState,
+        -- A return still running (combat just ended, a dismount): the camera
+        -- had not reached its state yet, so it goes to the return's target.
+        pendingTarget = pendingReturnInfo and pendingReturnInfo.target or nil,
+        profile = db,
+    }
+    if self._peek then self._peek = nil end
+    self:ReleaseCameraTransition()
+    pendingReturnInfo = nil
+    self:WatchBarberShop()
+    self:logMessage("info", "Barbershop: camera handed to the game")
+end
+
+-- Nothing else asks about the shop while the camera is parked, so a lost
+-- BARBER_SHOP_CLOSE is noticed by a slow poll of the frame.
+function Functions:WatchBarberShop()
+    local barber = self._barber
+    if not barber or not (C_Timer and C_Timer.After) then return end
+    C_Timer.After(1, function()
+        if self._barber ~= barber then return end
+        if self:IsBarberShopActive() then self:WatchBarberShop() end
+    end)
+end
+
+function Functions:OnBarberShopClose(reason)
+    local barber = self._barber
+    if not barber then return end
+    self._barber = nil
+    local token = (self._barberToken or 0) + 1
+    self._barberToken = token
+    local function restore()
+        if self._barberToken ~= token or self:IsGameCameraActive() then return end
+        local db = DB()
+        local smart = db and (db.autoCombatZoom or db.autoMountZoom)
+        local target, cap = barber.pendingTarget or barber.zoom, nil
+        if smart then
+            local newState, stateTarget = ComputeDesiredState(db)
+            if newState ~= barber.state then
+                -- Mounted, left a city, combat started: the new state's
+                -- distance wins over the old position.
+                target = nil
+                self:AdjustCamera(true, "manual_update")
+            else
+                cap = self:GetSmartZoomCapYards(db, stateTarget)
+            end
+        end
+        if target then
+            stateToken = stateToken + 1
+            CancelTransition()
+            pendingReturnInfo = nil
+            -- Only the distance moves: the wheel limit stays what it is.
+            if not cap then
+                local factor = tonumber(SafeGetCVar("cameraDistanceMaxZoomFactor"))
+                cap = factor and factor * CONVERSION_RATIO or target
+            end
+            ApplyZoomTransition(math.min(target, cap), self.BARBER_RESTORE_TIME, cap)
+        end
+        self:RequestShoulderRefresh()
+        if self.UpdateActionCam then self:UpdateActionCam() end
+        -- Catch up with anything that changes right after.
+        self:ScheduleStabilizedUpdate({ self.BARBER_RESTORE_TIME + 0.1, self.BARBER_RESTORE_TIME + 0.5 }, false, "barbershop")
+    end
+    if C_Timer and C_Timer.After then
+        C_Timer.After(self.BARBER_RESTORE_DELAY, restore)
+    else
+        restore()
+    end
+    self:logMessage("info", "Barbershop closed (" .. tostring(reason or "event") .. "): restoring the camera")
 end
 
 -- =====================================================================
@@ -4501,7 +4617,7 @@ end
 
 function Functions:BeginPeek()
     -- The house editor owns its camera; AFK owns the camera while it runs.
-    if self._peek or afkActive or self:IsHouseEditorActive() then return false end
+    if self._peek or afkActive or self:IsGameCameraActive() then return false end
     local db = DB()
     if not db then return false end
     local maxYards = NormalizeTargetYards(nil)
@@ -4521,7 +4637,7 @@ function Functions:EndPeek()
     local peek = self._peek
     if not peek then return false end
     self._peek = nil
-    if self:IsHouseEditorActive() then return true end
+    if self:IsGameCameraActive() then return true end
     self:InvalidateRuntimeCaches()
     local db = DB()
     if not db then return true end
@@ -4563,7 +4679,7 @@ function Functions:EndPeek()
             if pendingReturnInfo ~= pending then return end
             Functions:InvalidateRuntimeCaches()
             local live = DB()
-            if not live or Functions:IsHouseEditorActive() then return end
+            if not live or Functions:IsGameCameraActive() then return end
             local liveState, liveTarget = ComputeDesiredState(live)
             if live ~= db or state ~= liveState or liveTarget ~= targetYards then
                 Functions:AdjustCamera(true)
@@ -5070,8 +5186,9 @@ function Functions:AdjustCamera(forceNow, reason)
     Functions:UpdateActionCam()
     Functions:RefreshIndoorWatch(db)
 
-    if Functions._peek or Functions:IsHouseEditorActive() then
-        -- The held peek / the house editor own zoom and cap; managed CVars still apply.
+    if Functions._peek or Functions:IsGameCameraActive() then
+        -- The held peek / the house editor / the barbershop own zoom and cap;
+        -- managed CVars still apply.
         Functions:ApplyManagedCVars()
         return
     end

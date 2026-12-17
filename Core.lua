@@ -746,6 +746,20 @@ local function OnHousingChanged(event)
         RequestSmartUpdate(event)
     end
 end
+-- The barbershop drives its own camera: MCD pauses and restores the zoom
+-- from before the chair once it closes.
+eventHandlers.BARBER_SHOP_OPEN = function()
+    if ns.Functions and ns.Functions.OnBarberShopOpen then
+        SafeCall(ns.Functions.OnBarberShopOpen, "OnBarberShopOpen", ns.Functions)
+    end
+    RefreshAfkRelevantState()
+end
+eventHandlers.BARBER_SHOP_CLOSE = function()
+    if ns.Functions and ns.Functions.OnBarberShopClose then
+        SafeCall(ns.Functions.OnBarberShopClose, "OnBarberShopClose", ns.Functions, "event")
+    end
+    RefreshAfkRelevantState()
+end
 eventHandlers.HOUSE_PLOT_ENTERED = OnHousingChanged
 eventHandlers.HOUSE_PLOT_EXITED = OnHousingChanged
 eventHandlers.HOUSE_EDITOR_MODE_CHANGED = OnHousingChanged
