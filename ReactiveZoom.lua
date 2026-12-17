@@ -411,6 +411,13 @@ local function CreateWrapper(zoomIn, previous, generation)
         if IsProgrammaticZoom((...)) then
             return previous(increments, ...)
         end
+        -- A zero step moves nothing. DynamicCam reports the client sending
+        -- CameraZoomIn(0)/CameraZoomOut(0) after wheel turns; treating those as
+        -- "not a wheel notch" dropped the accumulated target (and stopped the
+        -- eased zoom) right after every notch.
+        if tonumber(increments) == 0 then
+            return previous(increments, ...)
+        end
         -- A real wheel notch: Smart Zoom must know the player took the camera
         -- (the eased path below never reaches the hooked native function).
         if ns.Functions and ns.Functions.NotePlayerZoom then ns.Functions:NotePlayerZoom() end

@@ -341,7 +341,9 @@ local TRAVEL_BUFF_IDS = {
     [369536]=true, [359618]=true, [375087]=true, [375088]=true, [462245]=true,
     [221883]=true, [254471]=true, [254472]=true, [254473]=true, [254474]=true,
     [221885]=true, [221886]=true, [221887]=true, [87840]=true, [392376]=true,
-    [783]=true, [165962]=true, [276029]=true, [232323]=true, [2645]=true, [292651]=true
+    [783]=true, [165962]=true, [276029]=true, [232323]=true, [2645]=true, [292651]=true,
+    -- Dracthyr Soar since The War Within (369536 above is the old aura).
+    [430747]=true,
 }
 
 local FLYCAM_FLYING_MOUNT_TYPES = {
@@ -371,6 +373,7 @@ local FLYING_TRAVEL_FORM_IDS = {
 local FLYING_TRAVEL_BUFF_IDS = {
     [276029] = true,
     [165962] = true,
+    [369536] = true, [430747] = true, -- Dracthyr Soar
 }
 
 local MOUNT_ZOOM_MODE_ALL = "all"
@@ -971,8 +974,12 @@ end
 -- managing the output, instead of assuming zero is always the correct teardown.
 -- These are methods rather than more top-level locals because Functions.lua is
 -- already close to Lua 5.1's 200-local limit for one chunk.
+-- Every client raises Blizzard's experimental-camera warning when a test_*
+-- CVar is turned on, and its Disable button calls ResetTestCvars(): one click
+-- wiped the shoulder offset and dynamic pitch MCD had just applied. Only the
+-- warning raised by MCD's own write (within 0.35 s) is hidden; a change the
+-- player makes still shows it.
 function Functions:ArmExperimentalCameraWarningSuppression()
-    if not IS_FOREVER then return end
 
     local now = (GetTime and GetTime()) or 0
     self._experimentalCameraSuppressUntil = now + 0.35
@@ -993,7 +1000,6 @@ function Functions:ArmExperimentalCameraWarningSuppression()
 end
 
 function Functions:HideOwnExperimentalCameraWarning()
-    if not IS_FOREVER then return end
     local deadline = self._experimentalCameraSuppressUntil or 0
     local now = (GetTime and GetTime()) or 0
     if now <= deadline and type(_G.StaticPopup_Hide) == "function" then
@@ -2309,7 +2315,8 @@ local function ResolveZoomTarget(db, includeDiagnostics)
     elseif db and db.autoCombatZoom and combatActive then
         state = ZOOM_STATE_COMBAT
     elseif db and db.interactionZoom and (db.autoCombatZoom or db.autoMountZoom)
-        and Functions:IsInteractionActive() then
+        and Functions:IsInteractionActive()
+        and not Functions:IsOwnMountServiceNpc(signals.isMounted and signals.activeMountID or nil) then
         -- Talking to an NPC beats mount/indoor/normal, never combat.
         state = Functions.ZOOM_STATE_INTERACTION
     elseif db and db.autoMountZoom and (signals.mountZoomActive or signals.taxiZoomActive) then
@@ -4218,6 +4225,29 @@ function Functions:OnInteractionFrame(shown, interactionType)
     return changed
 end
 
+-- Vendors, mailboxes and auctioneers that ride on the player's own mount
+-- (npcID -> mount journal ID). Talking to one used to pull the camera to the
+-- interaction distance from the saddle: deep inside the yak or brutosaur model.
+-- While the player sits on that mount the camera keeps the mount distance.
+-- IDs as DynamicCam lists them (MIT, github.com/Mpstark/DynamicCam).
+Functions.MOUNT_SERVICE_NPCS = {
+    [62821] = 460, [62822] = 460,      -- Grand Expedition Yak
+    [227773] = 2237, [227774] = 2237,  -- Grizzly Hills Packmaster
+    [231085] = 2265, [231086] = 2265,  -- Trader's Gilded Brutosaur (auctioneer, mailbox)
+}
+
+-- `activeMountID` is the journal ID when the caller already knows it (nil:
+-- unknown, any mount counts). An unreadable or secret GUID means "not one".
+function Functions:IsOwnMountServiceNpc(activeMountID)
+    if not SafeBoolCall(IsMounted) or type(UnitGUID) ~= "function" then return false end
+    local ok, guid = pcall(UnitGUID, "npc")
+    if not ok or (Compat.IsSecret and Compat.IsSecret(guid)) or type(guid) ~= "string" then return false end
+    local npcID = tonumber(guid:match("^[^-]+%-[^-]*%-[^-]*%-[^-]*%-[^-]*%-(%d+)"))
+    local mountID = npcID and self.MOUNT_SERVICE_NPCS[npcID]
+    if not mountID then return false end
+    return activeMountID == nil or activeMountID == mountID
+end
+
 -- A missed HIDE (loading screen, disconnect) must not leave the camera close.
 function Functions:ClearInteractions()
     self._interactionWatchToken = (self._interactionWatchToken or 0) + 1
@@ -4241,8 +4271,8 @@ end
 if type(hooksecurefunc) == "function" then
     for _, name in ipairs({ "CameraZoomIn", "CameraZoomOut" }) do
         if type(_G[name]) == "function" then
-            hooksecurefunc(name, function(_, marker)
-                if marker ~= true then Functions:NotePlayerZoom() end
+            hooksecurefunc(name, function(increments, marker)
+                if marker ~= true and tonumber(increments) ~= 0 then Functions:NotePlayerZoom() end
             end)
         end
     end

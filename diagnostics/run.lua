@@ -231,6 +231,24 @@ Scenario("mount zoom does not change saved Max Distance", function(sim, label)
     SettledInvariants(sim, label, { maxZoomFactor = 20 })
 end)
 
+Scenario("Dracthyr Soar counts as a flying travel form", function(sim, label)
+    sim:SetOption("autoMountZoom", true)
+    sim:SetOption("mountZoomFactor", 33)
+    sim:Advance(4)
+    local base = sim:Zoom()
+    for _, mode in ipairs({ "all", "flying", "forms" }) do
+        for _, aura in ipairs({ 369536, 430747 }) do
+            sim:SetOption("mountZoomMode", mode); sim:Advance(1)
+            local l = ("%s: Soar %d, mode %s"):format(label, aura, sim.ns.Database.db.profile.mountZoomMode)
+            sim.world.auras[aura] = true; sim:Fire("UNIT_AURA", "player"); sim:Advance(4)
+            Check(near(sim:Zoom(), 33, 0.6), l .. ": mount distance while soaring", ("zoom=%.2f"):format(sim:Zoom()))
+            sim.world.auras[aura] = nil; sim:Fire("UNIT_AURA", "player"); sim:Advance(8)
+            Check(near(sim:Zoom(), base, 0.6), l .. ": back after landing", ("zoom=%.2f"):format(sim:Zoom()))
+        end
+    end
+    SettledInvariants(sim, label)
+end)
+
 Scenario("combat zoom in and out", function(sim, label)
     sim:SetOption("maxZoomFactor", sim.maxYards)
     sim:SetOption("autoCombatZoom", true)
@@ -567,12 +585,59 @@ local function CheckInteractionHandOver(fl, mode, extra)
     end
 end
 
+-- Vendors and mailboxes that ride on the player's own mount (yak, brutosaur):
+-- the camera keeps the mount distance instead of diving into the model.
+local function CheckMountServiceNpc(fl, mode)
+    local cases = {
+        { "own yak vendor from the saddle", 460, 5, 62822, false, 33 },
+        { "own brutosaur mailbox from the saddle", 2265, 17, 231086, false, 33 },
+        { "own brutosaur auctioneer from the saddle", 2265, 21, 231085, false, 33 },
+        { "another player's yak vendor", 1, 5, 62822, false, 8 },
+        { "yak vendor on foot", nil, 5, 62822, false, 8 },
+        { "ordinary vendor from the yak", 460, 5, 12345, false, 8 },
+        { "own yak vendor, secret GUID", 460, 5, 62822, true, 8 },
+    }
+    for _, c in ipairs(cases) do
+        local label = ("[mount NPC: %s] %s/%s"):format(c[1], fl, mode)
+        if not c[5] or Emu.FLAVORS[fl].modern then
+            local ok, err = pcall(function()
+                local sim = NewSim(fl, { cvarDelivery = mode, restricted = Emu.FLAVORS[fl].modern })
+                sim:SetOption("autoCombatZoom", true)
+                sim:SetOption("autoMountZoom", true)
+                sim:SetOption("mountZoomFactor", 33)
+                sim:SetOption("interactionZoom", true)
+                sim:SetOption("interactionZoomFactor", 8)
+                sim:Advance(6)
+                local base = sim:Zoom()
+                if c[2] then sim:Mount(c[2]); sim:Advance(5) end
+                local before = sim:Zoom()
+                local want = c[6]
+                -- Without a mount journal the mount cannot be compared, so any
+                -- mount counts (those mounts do not exist on such clients).
+                if c[2] == 1 and not (sim.env.C_MountJournal and sim.env.C_MountJournal.GetMountInfoByID) then want = 33 end
+                sim.world.secretNpcGUID = c[5]
+                sim:OpenInteraction(c[3], { npcID = c[4], npcUnit = true }); sim:Advance(3)
+                Check(near(sim:Zoom(), want, 0.4), label .. ": distance while the window is open",
+                    ("zoom=%.2f want=%.2f"):format(sim:Zoom(), want))
+                sim:CloseInteraction(c[3]); sim:Advance(6)
+                Check(near(sim:Zoom(), before, 0.6), label .. ": distance after the window closed",
+                    ("zoom=%.2f want=%.2f"):format(sim:Zoom(), before))
+                if c[2] then sim:Dismount(); sim:Advance(8) end
+                Check(near(sim:Zoom(), base, 0.6), label .. ": back to Normal Distance", ("zoom=%.2f"):format(sim:Zoom()))
+                SettledInvariants(sim, label)
+            end)
+            Check(ok, label .. ": case ran to completion", err)
+        end
+    end
+end
+
 local function RunInteractions()
     Suite("interactions", "Вікна NPC: відкриття, автоматичне закриття, втрачені/чужі/secret події HIDE")
     for _, fl in ipairs(Emu.FLAVOR_ORDER) do
         for _, mode in ipairs(DELIVERY) do
             CheckInteractionHandOver(fl, mode)
             CheckInteractionHandOver(fl, mode, { noInteractionManager = true })
+            CheckMountServiceNpc(fl, mode)
         end
     end
     local variants = {
@@ -671,6 +736,24 @@ Scenario("reactive zoom wheel", function(sim, label)
     SettledInvariants(sim, label)
 end)
 
+Scenario("reactive zoom ignores the client's zero steps after a notch", function(sim, label)
+    sim:SetOption("reactiveZoom", true); sim:Advance(1)
+    sim:SetOption("maxZoomFactor", sim.maxYards); sim:Advance(1)
+    local function spin(zero, notches)
+        sim:Wheel(-30); sim:Advance(4)           -- into first person
+        sim:Wheel(1); sim:Advance(3)              -- closest third person
+        local z0 = sim:Zoom()
+        sim:Wheel(notches, zero); sim:Advance(4)
+        return sim:Zoom() - z0
+    end
+    local plain = spin(false, 6)
+    local zero = spin(true, 6)
+    Check(plain > 1, label .. ": a fast spin travels", ("%.2f"):format(plain))
+    Check(near(zero, plain, 0.5), label .. ": zero steps do not cut the spin short",
+        ("with=%.2f without=%.2f"):format(zero, plain))
+    SettledInvariants(sim, label)
+end)
+
 Scenario("shoulder offset ActionCam is restored on logout", function(sim, label)
     local before = {
         over = sim.env.GetCVar("test_cameraOverShoulder"),
@@ -695,6 +778,24 @@ Scenario("shoulder offset ActionCam is restored on logout", function(sim, label)
         tostring(sim.env.GetCVar("test_cameraDynamicPitch")) .. " vs " .. tostring(before.pitch))
     Check(near(sim:GetCVarNumber("cameraZoomSpeed"), 20, 0.001), label .. ": cameraZoomSpeed saved clean")
     CheckClean(sim, label)
+end)
+
+Scenario("experimental camera warning after the addon's own ActionCam writes", function(sim, label)
+    if not sim.env.GetCVar("test_cameraOverShoulder") then return end
+    -- A change the player makes in the console (MCD not managing the CVar)
+    -- still gets the warning.
+    sim:Advance(2)
+    sim.env.SetCVar("test_cameraDynamicPitch", "1"); sim:Advance(1)
+    Check(sim.popups.EXPERIMENTAL_CVAR_WARNING == true, label .. ": the player's own change still shows the warning")
+    sim.env.StaticPopup_Hide("EXPERIMENTAL_CVAR_WARNING")
+    sim.env.SetCVar("test_cameraDynamicPitch", "0"); sim:Advance(1)
+    sim:SetOption("enableShoulderOutOfCombat", true)
+    sim:SetOption("enableDynamicPitch", true)
+    sim:Advance(3)
+    sim:Binding("MAXCAMDIST_SWAP_SHOULDER"); sim:Advance(1)
+    sim:Mount(2); sim:Advance(2); sim:Dismount(); sim:Advance(2)
+    Check(not sim.popups.EXPERIMENTAL_CVAR_WARNING, label .. ": no Blizzard warning (its Disable button resets the shoulder camera)")
+    SettledInvariants(sim, label)
 end)
 
 Scenario("logout in the middle of a camera transition", function(sim, label)

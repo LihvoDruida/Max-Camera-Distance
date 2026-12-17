@@ -604,8 +604,11 @@ function Emu.New(opts)
     env.GameFontNormal, env.GameFontHighlight, env.GameFontHighlightSmall, env.GameFontNormalLarge = {}, {}, {}, {}
     env.GameFontDisable, env.GameFontNormalSmall, env.ChatFontNormal = {}, {}, {}
     env.CloseAllWindows = function() return false end
-    env.StaticPopup_Show = function() end
-    env.StaticPopup_Hide = function() end
+    -- Shown popups by name. The client raises the experimental-camera warning
+    -- whenever a test_* CVar is turned on; its Disable button resets them all.
+    sim.popups = {}
+    env.StaticPopup_Show = function(which) if which then sim.popups[which] = true end end
+    env.StaticPopup_Hide = function(which) if which then sim.popups[which] = nil end end
     env.IsShiftKeyDown = function() return false end
 
     -- --------------------------------------------------------- hooks
@@ -671,6 +674,9 @@ function Emu.New(opts)
         spec.value = str
         sim.writes[#sim.writes + 1] = { name = spec.name, value = str, at = sim.now }
         if spec.name == "cameraDistanceMaxZoomFactor" then sim:ClampZoomToCap() end
+        if old ~= str and spec.name:sub(1, 5) == "test_" and str ~= spec.default then
+            env.StaticPopup_Show("EXPERIMENTAL_CVAR_WARNING")
+        end
         if old ~= str then
             if sim.cvarDelivery == "sync" then
                 sim:Fire("CVAR_UPDATE", spec.name, str)
@@ -798,7 +804,15 @@ function Emu.New(opts)
     env.UnitOnTaxi = function() return W.taxi end
     env.UnitIsPVP = function() return S(W.pvpFlag) end
     env.UnitName = function() return "Tester" end
-    env.UnitGUID = function() return "Player-1-0001" end
+    env.UnitGUID = function(u)
+        if u == "npc" then
+            if not (W.npcID and sim.npcUnitExists and sim.npcUnitExists()) then return nil end
+            local guid = "Creature-0-1-0-1-" .. W.npcID .. "-0000000001"
+            if sim.restricted and W.secretNpcGUID then return Secret(guid) end
+            return guid
+        end
+        return "Player-1-0001"
+    end
     env.UnitClass = function() return "Druid", "DRUID", 11 end
     env.UnitRace = function() return "Night Elf", "NightElf", 4 end
     env.UnitSex = function() return 3 end
@@ -1081,7 +1095,7 @@ function Emu.New(opts)
     env.MailFrame:Hide()
     local NPC_LESS = { [17] = true } -- mailbox is an object, not a unit
     local function npcUnitExists()
-        for t in pairs(W.interactions) do if not NPC_LESS[t] then return true end end
+        for t in pairs(W.interactions) do if not NPC_LESS[t] or W.npcUnit then return true end end
         return false
     end
     sim.npcUnitExists = npcUnitExists
@@ -1090,6 +1104,10 @@ function Emu.New(opts)
     function sim:OpenInteraction(t, o)
         o = o or {}
         W.interactions[t] = true
+        -- o.npcID: who the window belongs to (UnitGUID("npc")); o.npcUnit:
+        -- the "npc" unit exists even for a mailbox (one that rides a mount).
+        W.npcID = o.npcID
+        W.npcUnit = o.npcUnit
         if t == 17 then env.MailFrame:Show() end
         if o.event ~= false then self:Fire("PLAYER_INTERACTION_MANAGER_FRAME_SHOW", o.reportType or t) end
     end
@@ -1148,11 +1166,19 @@ function Emu.New(opts)
         self:Fire("LOADING_SCREEN_DISABLED")
     end
     -- The player spinning the mouse wheel (the binding calls CameraZoomIn/Out(1)).
-    function sim:Wheel(notches)
+    -- zeroSteps: the client follows each notch with in/out calls of 0
+    -- (as DynamicCam observed).
+    function sim:Wheel(notches, zeroSteps)
         local fn = notches < 0 and "CameraZoomIn" or "CameraZoomOut"
         for _ = 1, math.abs(notches) do
             local ok, err = pcall(env[fn], 1)
             if not ok then RecordError(err, "wheel") end
+            if zeroSteps then
+                for _, z in ipairs({ "CameraZoomIn", "CameraZoomOut", "CameraZoomIn", "CameraZoomOut" }) do
+                    local okz, errz = pcall(env[z], 0)
+                    if not okz then RecordError(errz, "wheel") end
+                end
+            end
             self:Step()
         end
     end
