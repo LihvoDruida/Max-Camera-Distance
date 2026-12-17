@@ -2309,7 +2309,8 @@ local function ResolveZoomTarget(db, includeDiagnostics)
     elseif db and db.autoCombatZoom and combatActive then
         state = ZOOM_STATE_COMBAT
     elseif db and db.interactionZoom and (db.autoCombatZoom or db.autoMountZoom)
-        and Functions:IsInteractionActive() then
+        and Functions:IsInteractionActive()
+        and not Functions:IsOwnMountServiceNpc(signals.isMounted and signals.activeMountID or nil) then
         -- Talking to an NPC beats mount/indoor/normal, never combat.
         state = Functions.ZOOM_STATE_INTERACTION
     elseif db and db.autoMountZoom and (signals.mountZoomActive or signals.taxiZoomActive) then
@@ -4216,6 +4217,29 @@ function Functions:OnInteractionFrame(shown, interactionType)
     end
     if changed then self:RequestUpdate("combat-only") end
     return changed
+end
+
+-- Vendors, mailboxes and auctioneers that ride on the player's own mount
+-- (npcID -> mount journal ID). Talking to one used to pull the camera to the
+-- interaction distance from the saddle: deep inside the yak or brutosaur model.
+-- While the player sits on that mount the camera keeps the mount distance.
+-- IDs as DynamicCam lists them (MIT, github.com/Mpstark/DynamicCam).
+Functions.MOUNT_SERVICE_NPCS = {
+    [62821] = 460, [62822] = 460,      -- Grand Expedition Yak
+    [227773] = 2237, [227774] = 2237,  -- Grizzly Hills Packmaster
+    [231085] = 2265, [231086] = 2265,  -- Trader's Gilded Brutosaur (auctioneer, mailbox)
+}
+
+-- `activeMountID` is the journal ID when the caller already knows it (nil:
+-- unknown, any mount counts). An unreadable or secret GUID means "not one".
+function Functions:IsOwnMountServiceNpc(activeMountID)
+    if not SafeBoolCall(IsMounted) or type(UnitGUID) ~= "function" then return false end
+    local ok, guid = pcall(UnitGUID, "npc")
+    if not ok or (Compat.IsSecret and Compat.IsSecret(guid)) or type(guid) ~= "string" then return false end
+    local npcID = tonumber(guid:match("^[^-]+%-[^-]*%-[^-]*%-[^-]*%-[^-]*%-(%d+)"))
+    local mountID = npcID and self.MOUNT_SERVICE_NPCS[npcID]
+    if not mountID then return false end
+    return activeMountID == nil or activeMountID == mountID
 end
 
 -- A missed HIDE (loading screen, disconnect) must not leave the camera close.
