@@ -1263,6 +1263,57 @@ Scenario("profile reset and spec switch", function(sim, label)
     SettledInvariants(sim, label)
 end)
 
+-- Profile per specialization: every client's own way of changing spec.
+-- Mists picks another specialization within a talent group with only
+-- PLAYER_SPECIALIZATION_CHANGED; the others swap talent groups.
+Scenario("profile per specialization follows the client's events", function(sim, label)
+    local database = sim.ns.Database
+    local db = database.db
+    db:SetProfile("Spec2"); db:SetProfile("Default"); sim:Advance(1)
+    local store = database:GetSpecProfileStore(true)
+    Check(store ~= nil, label .. ": per-character store")
+    store.enabled = true
+    store[1], store[2] = "Default", "Spec2"
+    local fl = sim.flavorKey
+    local ways = (fl == "retail" or fl == "mists") and { "group", "spec" } or { "group" }
+    for _, how in ipairs(ways) do
+        sim:ChangeSpec(2, how); sim:Advance(1)
+        Check(db:GetCurrentProfile() == "Spec2", label .. ": " .. how .. " change switches the profile",
+            "profile=" .. tostring(db:GetCurrentProfile()))
+        sim:ChangeSpec(1, how); sim:Advance(1)
+        Check(db:GetCurrentProfile() == "Default", label .. ": " .. how .. " change switches it back",
+            "profile=" .. tostring(db:GetCurrentProfile()))
+    end
+    SettledInvariants(sim, label)
+end)
+
+-- Housing is a Retail system; the API exists on every engine.
+Scenario("house distance only where houses exist", function(sim, label)
+    local F = sim.ns.Functions
+    local retail = sim.flavorKey == "retail"
+    Check(F:SupportsHousing() == retail, label .. ": housing supported only on Retail", tostring(F:SupportsHousing()))
+    local opt = sim:FindOption("houseZoom")
+    if opt and type(opt.node.hidden) == "function" then
+        Check(opt.node.hidden() == not retail, label .. ": house options shown only on Retail")
+    end
+    sim:SetOption("autoCombatZoom", true)
+    sim:SetOption("houseZoom", true)
+    sim:SetOption("houseZoomFactor", 10)
+    sim:Advance(3)
+    local before = sim:Zoom()
+    sim.world.insideHouse = true
+    sim:Advance(3)
+    if retail then
+        Check(near(sim:Zoom(), 10, 0.6), label .. ": house distance inside a house", ("zoom=%.2f"):format(sim:Zoom()))
+    else
+        Check(near(sim:Zoom(), before, 0.6), label .. ": an inert housing API does not move the camera",
+            ("zoom=%.2f before=%.2f"):format(sim:Zoom(), before))
+    end
+    sim.world.insideHouse = false
+    sim:Advance(5)
+    SettledInvariants(sim, label)
+end)
+
 local function RunScenarios()
     Suite("scenarios", "Сценарії взаємодії з грою (усі клієнти × синхронна/відкладена доставка CVAR_UPDATE)")
     for _, sc in ipairs(scenarios) do
