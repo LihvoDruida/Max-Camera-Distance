@@ -743,6 +743,8 @@ local function SanitizeRuntimeProfile(db)
     db.teleportZoomFactor = ClampNumber(db.teleportZoomFactor, 1, maxYards) or 6
     db.fishingZoomFactor = ClampNumber(db.fishingZoomFactor, 1, maxYards) or 12
     db.fishingReturnDelay = ClampNumber(db.fishingReturnDelay, 0, 10) or 1
+    db.swimZoomFactor = ClampNumber(db.swimZoomFactor, 1, maxYards) or 12
+    db.swimReturnDelay = ClampNumber(db.swimReturnDelay, 0, 10) or 1
     db.houseZoomFactor = ClampNumber(db.houseZoomFactor, 1, maxYards) or 10
     db.cityZoomFactor = ClampNumber(db.cityZoomFactor, 1, maxYards) or 20
     db.cityReturnDelay = ClampNumber(db.cityReturnDelay, 0, 10) or 2
@@ -2326,6 +2328,10 @@ local function ResolveZoomTarget(db, includeDiagnostics)
         and not Functions:IsOwnMountServiceNpc(signals.isMounted and signals.activeMountID or nil) then
         -- Talking to an NPC beats mount/indoor/normal, never combat.
         state = Functions.ZOOM_STATE_INTERACTION
+    elseif db and db.swimZoom and (db.autoCombatZoom or db.autoMountZoom)
+        and signals.isSwimming and not signals.taxiZoomActive then
+        -- In the water, on foot or on a swimming mount (as DynamicCam: above mounts).
+        state = Functions.ZOOM_STATE_SWIMMING
     elseif db and db.autoMountZoom and (signals.mountZoomActive or signals.taxiZoomActive) then
         state = ZOOM_STATE_MOUNT
     elseif db and db.fishingZoom and (db.autoCombatZoom or db.autoMountZoom)
@@ -2378,6 +2384,11 @@ local function ResolveZoomTarget(db, includeDiagnostics)
     elseif state == Functions.ZOOM_STATE_TELEPORT then
         targetDistanceKey = "teleportZoomFactor"
         targetYards = NormalizeTargetYards(db.teleportZoomFactor or 6)
+        targetSourceType = "manual"
+        targetPresetId = "manual"
+    elseif state == Functions.ZOOM_STATE_SWIMMING then
+        targetDistanceKey = "swimZoomFactor"
+        targetYards = NormalizeTargetYards(db.swimZoomFactor or 12)
         targetSourceType = "manual"
         targetPresetId = "manual"
     elseif state == Functions.ZOOM_STATE_FISHING then
@@ -3629,8 +3640,10 @@ function Functions:ShouldApplyOptionImmediately(key)
         return state == Functions.ZOOM_STATE_TELEPORT
     elseif key == "fishingZoomFactor" then
         return state == Functions.ZOOM_STATE_FISHING
-    elseif key == "fishingReturnDelay" then
+    elseif key == "fishingReturnDelay" or key == "swimReturnDelay" then
         return false
+    elseif key == "swimZoomFactor" then
+        return state == Functions.ZOOM_STATE_SWIMMING
     elseif key == "indoorZoomFactor" then
         return state == Functions.ZOOM_STATE_INDOOR
     elseif key == "indoorReturnDelay" or key == "cityReturnDelay" then
@@ -3680,6 +3693,7 @@ Functions.FORCE_APPLY_KEYS = {
     minZoomFactor = true, mountZoomFactor = true,
     indoorZoomFactor = true, interactionZoomFactor = true, houseZoomFactor = true,
     cityZoomFactor = true, teleportZoomFactor = true, fishingZoomFactor = true,
+    swimZoomFactor = true,
 }
 function Functions:GetOptionApplyReason(key)
     if self.FORCE_APPLY_KEYS[key] or COMBAT_CONTEXT_BY_DISTANCE_KEY[key] then
@@ -3882,6 +3896,11 @@ function Functions:UpdateSmartZoomState(event)
             -- back in on every hand-over.
             returnKind = "interaction"
             delay = Functions.INTERACTION_RETURN_DELAY or 0
+        elseif previousState == Functions.ZOOM_STATE_SWIMMING then
+            -- Bobbing at the surface or wading along a shore flips
+            -- IsSwimming back and forth: coming out of the water waits.
+            returnKind = "swimming"
+            delay = db.swimReturnDelay or 0
         elseif previousState == Functions.ZOOM_STATE_FISHING then
             -- Time to cast the line again without the camera leaving.
             returnKind = "fishing"
@@ -4012,7 +4031,9 @@ function Functions:GetPlaceKey(db)
     -- mounting afterwards changed nothing). Vehicles get the same guard.
     local taxi = db and db.autoMountZoom and db.mountZoomOnTaxi and SafeBoolCall(UnitOnTaxi, "player") or false
     local vehicle = db and db.autoMountZoom and db.mountZoomInVehicle and SafeBoolCall(_G.UnitInVehicle, "player") or false
+    local swimming = db and db.swimZoom and SafeBoolCall(_G.IsSwimming, "player") or false
     return (indoors and "i" or "-") .. (house and "h" or "-") .. (taxi and "t" or "-") .. (vehicle and "v" or "-")
+        .. (swimming and "s" or "-")
 end
 
 function Functions:RefreshIndoorWatch(db)
@@ -4021,7 +4042,8 @@ function Functions:RefreshIndoorWatch(db)
     local wantIndoor = db and db.indoorZoom and type(_G.IsIndoors) == "function"
     local wantHouse = db and db.houseZoom and self:SupportsHousing()
     local wantTravel = db and db.autoMountZoom and (db.mountZoomOnTaxi or db.mountZoomInVehicle)
-    local wanted = smart and (wantIndoor or wantHouse or wantTravel) and true or false
+    local wantSwim = db and db.swimZoom and type(_G.IsSwimming) == "function"
+    local wanted = smart and (wantIndoor or wantHouse or wantTravel or wantSwim) and true or false
     local watch = self._indoorWatch
     if not wanted then
         if watch then watch:Hide() end
@@ -4304,6 +4326,9 @@ end
 -- pass (no stored state a lost event could leave behind).
 Functions.ZOOM_STATE_TELEPORT = "teleport"
 Functions.ZOOM_STATE_FISHING = "fishing"
+-- Swimming (DynamicCam's "Swimming" situation): IsSwimming() has no event of
+-- its own, so the place poller (INDOOR WATCH) watches it.
+Functions.ZOOM_STATE_SWIMMING = "swimming"
 
 -- Hearthstones, teleports, portals of the player's own (not mage portals for
 -- others), class recalls and transporters. List from DynamicCam.

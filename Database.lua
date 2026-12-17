@@ -267,6 +267,9 @@ local PROFILE_DEFAULTS = {
     fishingZoom = false,
     fishingZoomFactor = 12,
     fishingReturnDelay = 1,
+    swimZoom = false,
+    swimZoomFactor = 12,
+    swimReturnDelay = 1,
 
     -- Player housing interior distance (Retail; Smart Zoom must be on).
     houseZoom = false,
@@ -606,7 +609,9 @@ function Database:ApplyMigrations(profile)
     profile.teleportZoomFactor = Clamp(tonumber(profile.teleportZoomFactor) or PROFILE_DEFAULTS.teleportZoomFactor, 1, MAX_YARDS)
     profile.fishingZoomFactor = Clamp(tonumber(profile.fishingZoomFactor) or PROFILE_DEFAULTS.fishingZoomFactor, 1, MAX_YARDS)
     profile.fishingReturnDelay = Clamp(tonumber(profile.fishingReturnDelay) or PROFILE_DEFAULTS.fishingReturnDelay, 0, 10)
-    for _, key in ipairs({ "mountZoomOnTaxi", "mountZoomInVehicle", "indoorZoom", "indoorZoomInInstances", "interactionZoom", "houseZoom", "cityZoom", "teleportZoom", "fishingZoom" }) do
+    profile.swimZoomFactor = Clamp(tonumber(profile.swimZoomFactor) or PROFILE_DEFAULTS.swimZoomFactor, 1, MAX_YARDS)
+    profile.swimReturnDelay = Clamp(tonumber(profile.swimReturnDelay) or PROFILE_DEFAULTS.swimReturnDelay, 0, 10)
+    for _, key in ipairs({ "mountZoomOnTaxi", "mountZoomInVehicle", "indoorZoom", "indoorZoomInInstances", "interactionZoom", "houseZoom", "cityZoom", "teleportZoom", "fishingZoom", "swimZoom" }) do
         profile[key] = NormalizeBoolean(profile[key], PROFILE_DEFAULTS[key])
     end
     -- Per-activity return delays are clamped in the Contexts loop above.

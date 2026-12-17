@@ -19,6 +19,7 @@ Controller.STATES = Controller.STATES or {
     INTERACTION = "interaction",
     TELEPORT = "teleport",
     FISHING = "fishing",
+    SWIMMING = "swimming",
     NORMAL = "normal",
     MANUAL = "manual",
 }
@@ -29,6 +30,7 @@ Controller.priority = Controller.priority or {
     combat = 80,
     teleport = 78,
     interaction = 75,
+    swimming = 72,
     mount = 70,
     fishing = 65,
     house = 25,
