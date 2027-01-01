@@ -1,5 +1,12 @@
 # Unreleased
 
+- Forever: the shoulder camera works in the gamepad interface, where the game
+  pins character centering with a temporary value.
+- Support the 1.60.2 Forever test build, and Forever clients that load the
+  Mainline TOC file.
+- Settings: close buttons show their symbol, distances use the unit of the
+  chosen language, turn speed sliders step through round values and the
+  priority line lists every camera state.
 - Updating from an old version keeps your group and PvP distances. In released
   builds they were replaced by the maximum distance.
 - A new character, or a first install, starts from your game settings. Mouse
