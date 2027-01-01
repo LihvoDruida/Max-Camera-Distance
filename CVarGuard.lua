@@ -125,6 +125,20 @@ local function SameCVarValue(a, b)
     return tostring(a) == tostring(b)
 end
 
+-- In the gamepad interface the game pins both blocker CVars with temporary
+-- values (Blizzard_Gamepad/Core.lua, C_CVar.SetTempCVar). Those hide whatever
+-- SetCVar saves, so Keep Character Centered stayed on and the shoulder camera
+-- never ran there - on Forever the only mode it exists in. Replace the
+-- temporary value instead; the player's saved one is not touched, and the game
+-- drops the temporary one itself when the interface changes back.
+local function WriteTemporary(name, value)
+    if name ~= "CameraKeepCharacterCentered" and name ~= "cameraReduceUnexpectedMovement" then return false end
+    if not (C_CVar and type(C_CVar.SetTempCVar) == "function") then return false end
+    if SafeGetCVar("InputDeviceInterfaceStyle") ~= 1 then return false end
+    if not pcall(C_CVar.SetTempCVar, name, tostring(value)) then return false end
+    return SafeGetCVar(name) == tonumber(value)
+end
+
 local function SetManagedCVar(name, value)
     name = NormalizeCVarName(name)
 
@@ -151,7 +165,7 @@ local function SetManagedCVar(name, value)
 
     managedWriteLocks[name] = true
     internalWriteDepth = internalWriteDepth + 1
-    local ok = SafeSetCVar(name, value)
+    local ok = WriteTemporary(name, value) or SafeSetCVar(name, value)
     internalWriteDepth = internalWriteDepth - 1
     if internalWriteDepth < 0 then internalWriteDepth = 0 end
     managedWriteLocks[name] = nil
