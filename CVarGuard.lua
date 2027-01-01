@@ -161,6 +161,12 @@ local function SetManagedCVar(name, value)
     if ok then
         local committed = SafeGetCVar(name)
         ok = committed ~= nil and tonumber(committed) == target
+        -- CVAR_UPDATE may arrive a frame later, outside the write scope above.
+        -- Unmarked, the guard's own 0 was taken for the player's choice, and
+        -- the motion setting it had switched off was never restored.
+        if ns.Functions and ns.Functions.NoteInternalCVarWrite then
+            ns.Functions:NoteInternalCVarWrite(name, target, committed)
+        end
     end
 
     if ok then

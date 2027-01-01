@@ -1506,6 +1506,22 @@ end
 local compatCases = {}
 local function CompatCase(name, fn) compatCases[#compatCases + 1] = { name = name, fn = fn } end
 
+-- The client's own accessibility checkbox turned on while the shoulder camera
+-- holds these CVars at 0: a late CVAR_UPDATE of the guard's own 0 must not be
+-- taken for the player's wish.
+CompatCase("blocked motion settings come back after the shoulder camera", function(fl, mode, label)
+    if Emu.FLAVORS[fl].forever then return end -- the shoulder follows the gamepad mode there
+    for _, name in ipairs({ "CameraKeepCharacterCentered", "CameraReduceUnexpectedMovement" }) do
+        local sim = NewSim(fl, { cvarDelivery = mode, cvars = { [name] = "1" } })
+        sim:Advance(1)
+        sim:Slash("shoulder toggle"); sim:Advance(2)
+        Check(sim:GetCVarNumber(name) == 0, label .. ": " .. name .. " cleared for the shoulder camera")
+        sim:Slash("shoulder toggle"); sim:Advance(2)
+        Check(sim:GetCVarNumber(name) == 1, label .. ": " .. name .. " restored", tostring(sim:GetCVarNumber(name)))
+        CheckClean(sim, label)
+    end
+end)
+
 CompatCase("profiles of older versions migrate under AceDB", function(fl, mode, label)
     for _, ace in ipairs({ true, false }) do
         local l = label .. (ace and " AceDB" or " built-in")
