@@ -1655,6 +1655,70 @@ CompatCase("the cap saved by the last session is not a new Max Distance", functi
     SettledInvariants(sim, label)
 end)
 
+CompatCase("an addon insisting on its own value does not start a write war", function(fl, mode, label)
+    for name, want in pairs({ cameraYawMoveSpeed = 230, cameraIndirectOffset = 2, occludedSilhouettePlayer = 1,
+        cameraDistanceMaxZoomFactor = 1.5, CameraKeepCharacterCentered = 1, CameraReduceUnexpectedMovement = 1,
+        test_cameraOverShoulder = 2 }) do
+        local sim = NewSim(fl, { cvarDelivery = mode })
+        local db, l = sim:Profile(), label .. " " .. name
+        db.autoCombatZoom, db.smartZoomLimitsMaxDistance = true, true
+        db.actionCamShoulderInCombat, db.actionCamShoulderOutOfCombat = true, true
+        sim.ns.Functions:AdjustCamera(true); sim:Advance(2)
+        local rival = sim.env.CreateFrame("Frame")
+        rival:RegisterEvent("CVAR_UPDATE")
+        rival:SetScript("OnEvent", function(_, _, cvar, value)
+            if cvar == name and math.abs((tonumber(value) or 0) - want) > 0.001 then sim.env.C_CVar.SetCVar(name, want) end
+        end)
+        local before = #sim.writes
+        sim:ExternalSetCVar(name, want); sim:Advance(20)
+        Check(#sim.writes - before < 80, l .. ": writes stop", tostring(#sim.writes - before) .. " in 20 s")
+        CheckClean(sim, l)
+    end
+end)
+
+CompatCase("a change in the game's own options is kept", function(fl, mode, label)
+    local sim = NewSim(fl, { cvarDelivery = mode })
+    -- Blizzard's Mouse Look Speed slider writes both.
+    sim:ExternalSetCVar("cameraYawMoveSpeed", 240); sim:ExternalSetCVar("cameraPitchMoveSpeed", 120)
+    sim:ExternalSetCVar("occludedSilhouettePlayer", 1); sim:Advance(1)
+    sim:EnterCombat(); sim:Advance(1); sim:LeaveCombat(); sim:EnterInstance("party", 1); sim:Advance(2)
+    Check(sim:GetCVarNumber("cameraYawMoveSpeed") == 240 and sim:GetCVarNumber("cameraPitchMoveSpeed") == 120
+        and sim:GetCVarNumber("occludedSilhouettePlayer") == 1, label .. ": not reverted", tostring(sim:GetCVarNumber("cameraYawMoveSpeed")))
+    local sim2 = NewSim(fl, { cvarDelivery = mode, savedVariables = sim:Logout() })
+    Check(sim2:GetCVarNumber("cameraYawMoveSpeed") == 240, label .. ": and saved")
+    CheckClean(sim, label)
+end)
+
+CompatCase("the gamepad interface leaves the motion option alone", function(fl, mode, label)
+    if not Emu.FLAVORS[fl].modern then return end
+    local sim = NewSim(fl, { cvarDelivery = mode })
+    sim:SetOption("reduceMovement", true); sim:Advance(1)
+    sim:ExternalSetCVar("InputDeviceInterfaceStyle", 1); sim:Advance(2)
+    sim:EnterCombat(); sim:Advance(1); sim:LeaveCombat(); sim:Advance(1)
+    Check(sim:Profile().reduceUnexpectedMovement == true, label .. ": option kept in gamepad mode")
+    sim:ExternalSetCVar("InputDeviceInterfaceStyle", 0); sim:Advance(2)
+    Check(sim:Profile().reduceUnexpectedMovement == true and sim:GetCVarNumber("CameraReduceUnexpectedMovement") == 1,
+        label .. ": and effective again afterwards")
+    CheckClean(sim, label)
+end)
+
+CompatCase("the camera never jumps at 12 or 200 frames per second", function(fl, mode, label)
+    for _, fps in ipairs({ 12, 200 }) do
+        for _, pause in ipairs({ 0.2, 0.35, 0.4, 0.45 }) do
+            local sim = NewSim(fl, { cvarDelivery = mode, frameTime = 1 / fps })
+            local db, l = sim:Profile(), ("%s %d fps %.2f s"):format(label, fps, pause)
+            db.autoCombatZoom, db.smartZoomLimitsMaxDistance, db.minZoomFactor, db.worldCombatZoomFactor = true, true, 15, 30
+            sim.ns.Functions:AdjustCamera(true); sim:Advance(4)
+            sim:EnterCombat(); sim:Advance(3); sim:LeaveCombat()
+            local last, worst = sim:Zoom(), 0
+            sim.onStep = function(s, dt) worst = math.max(worst, math.abs(s:Zoom() - last) - 50 * dt); last = s:Zoom() end
+            sim:Advance(pause); sim:Fire("LOADING_SCREEN_DISABLED"); sim:Advance(5)
+            Check(worst < 0.05 and near(sim:Zoom(), 15, 0.3), l .. ": smooth return", ("jump %.1f, zoom %.1f"):format(worst, sim:Zoom()))
+            CheckClean(sim, l)
+        end
+    end
+end)
+
 CompatCase("title bar: close button and language menu", function(fl, mode, label)
     local sim = NewSim(fl, { cvarDelivery = mode })
     sim:Slash("config"); sim:Advance(0.3)
