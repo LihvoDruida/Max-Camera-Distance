@@ -659,9 +659,9 @@ eventHandlers.UNIT_AURA = function(event, unit)
     end
 end
 
-local function OnPlayerVehicleStateChanged(event, unit)
+local function OnPlayerVehicleStateChanged(event, unit, showUI, controlSeat, indicator, guid, mayExit, hasPitch)
     if unit ~= "player" then return end
-    ns.CameraModes:Refresh(event)
+    ns.CameraModes:Refresh(event, hasPitch, showUI, controlSeat)
     InvalidateMountCache()
     InvalidateRuntimeCaches()
     RequestShoulderRefresh()
@@ -694,8 +694,8 @@ local function OnControlChanged(event)
 end
 eventHandlers.PLAYER_CONTROL_GAINED = OnControlChanged
 eventHandlers.PLAYER_CONTROL_LOST = OnControlChanged
-local function CheckCameraMode(event)
-    ns.CameraModes:Refresh(event)
+local function CheckCameraMode(event, value)
+    ns.CameraModes:Refresh(event, value)
 end
 eventHandlers.CINEMATIC_START = CheckCameraMode
 eventHandlers.CINEMATIC_STOP = CheckCameraMode
@@ -706,7 +706,6 @@ eventHandlers.UPDATE_OVERRIDE_ACTIONBAR = CheckCameraMode
 eventHandlers.UPDATE_POSSESS_BAR = CheckCameraMode
 eventHandlers.VEHICLE_UPDATE = CheckCameraMode
 eventHandlers.VEHICLE_ANGLE_SHOW = CheckCameraMode
-eventHandlers.VEHICLE_ANGLE_HIDE = CheckCameraMode
 -- The threat trigger used to be re-read only when some other event queued a
 -- camera pass. Threat does not touch the group cache.
 eventHandlers.UNIT_THREAT_SITUATION_UPDATE = function(event, unit)

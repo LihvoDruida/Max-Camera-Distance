@@ -3507,7 +3507,8 @@ local function SaveCurrentZoomForState(state)
     if not state then return end
     if Functions._resumingCamera then
         -- The live zoom still belongs to the scene we just left.
-        lastZoomByState[state] = Functions._resumingCamera.zoom
+        local saved = Functions._resumingCamera
+        if saved.profile == DB() then lastZoomByState[state] = saved.zoom end
         return
     end
     if afkCamera.exiting then
@@ -4147,7 +4148,7 @@ end
 -- Owners can overlap or replace one another during the exit delay. Only the
 -- first owner captures the player's position. Never snapshot a scene camera.
 function Functions:SuspendCamera(owner)
-    self[owner] = true
+    self[owner] = owner == "_barber" and { at = GetTime() } or true
     self._resumeToken = nil
     if self._cameraReturn then return end
     local peek = self._peek
@@ -4169,7 +4170,6 @@ end
 function Functions:OnBarberShopOpen()
     if self._barber then return end
     self:SuspendCamera("_barber")
-    self._barber = { at = GetTime() }
     self:WatchBarberShop()
 end
 
@@ -4191,6 +4191,10 @@ function Functions:ResumeCamera(owner)
     local token = {}
     self._resumeToken = token
     C_Timer.After(self.CAMERA_RESTORE_DELAY, function()
+        if self._resumeToken ~= token then return end
+        -- A seat or movie may take over during the exit delay without
+        -- another event. Recheck live state before releasing the snapshot.
+        ns.CameraModes:Refresh()
         if self._resumeToken ~= token then return end
         local saved = self._cameraReturn
         self._resumeToken, self._cameraReturn = nil, nil

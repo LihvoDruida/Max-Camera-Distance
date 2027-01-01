@@ -921,6 +921,12 @@ local function RunCameraModes()
             possess = false
             resumed("lost possession event")
             env.C_ActionBar = nil
+            s.world.vehicle = true
+            s:Fire("UNIT_ENTERED_VEHICLE", "player", false, false, 0, nil, true, true)
+            s:Advance(1)
+            Check(s.ns.CameraModes.reason == "control_seat", label .. "pitch from seat payload")
+            s.world.vehicle = false
+            resumed("missing seat exit")
             env.IsVehicleAimAngleAdjustable = function() error("unavailable") end
             env.HasVehicleActionBar = function() return true end
             s:Fire("VEHICLE_UPDATE")
@@ -960,6 +966,24 @@ local function RunCameraModes()
             s:Fire("CINEMATIC_START"); s.camera.zoom = 4
             F:EndPeek(); s:Fire("CINEMATIC_STOP")
             resumed("manual first person before peek")
+            env.IsVehicleAimAngleAdjustable = function() return aim end
+            s.world.vehicle = true
+            s:Fire("UNIT_ENTERED_VEHICLE", "player")
+            s.camera.zoom = 5
+            s:Advance(1)
+            Check(F:IsGameCameraActive(), label .. "vehicle without action bar")
+            s.world.vehicle = false
+            s:Fire("UNIT_EXITED_VEHICLE", "player")
+            aim = true
+            s:Advance(1)
+            Check(near(s:Zoom(), 5, 0.01), label .. "late aim caught before returning")
+            aim = false
+            resumed("late aim without exit event")
+            s:Fire("VEHICLE_ANGLE_SHOW", true)
+            Check(F:IsGameCameraActive(), label .. "aim event without API")
+            s:Fire("VEHICLE_ANGLE_SHOW", false)
+            Check(not s.ns.CameraModes.reason, label .. "angle hidden by boolean payload")
+            resumed("aim hide")
             SettledInvariants(s, label, { maxZoomFactor = s.maxYards })
         end
     end
