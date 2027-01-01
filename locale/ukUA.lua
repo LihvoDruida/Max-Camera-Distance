@@ -776,5 +776,6 @@ L["UI_FEATURE_OFF"] = "Цю функцію вимкнено. Увімкніть 
 L["UI_WHEEL_HINT"] = "Shift + коліщатко змінює значення повзунка. Коліщатко без Shift прокручує сторінку."
 L["UI_CAT_CAMERA"] = "Камера"
 L["UI_CAT_AUTOMATION"] = "Автоматизація"
-L["UI_CAT_WORLD"] = "Світ і графіка"
+L["UI_CAT_COMBAT"] = "Бій"
+L["UI_CAT_SITUATIONS"] = "Ситуації"
 L["UI_CAT_SYSTEM"] = "Профілі та система"

@@ -756,5 +756,6 @@ L["UI_FEATURE_OFF"] = "此功能已关闭。启用后即可使用下方设置。
 L["UI_WHEEL_HINT"] = "按住 Shift 滚动鼠标滚轮可调整滑块；直接滚动则滚动页面。"
 L["UI_CAT_CAMERA"] = "镜头"
 L["UI_CAT_AUTOMATION"] = "自动缩放"
-L["UI_CAT_WORLD"] = "世界与画面"
+L["UI_CAT_COMBAT"] = "战斗"
+L["UI_CAT_SITUATIONS"] = "场景"
 L["UI_CAT_SYSTEM"] = "配置文件与系统"

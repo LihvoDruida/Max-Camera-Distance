@@ -71,23 +71,28 @@ local function backdrop(f, color)
     f:SetBackdropColor(unpack(color or T.panel))
     f:SetBackdropBorderColor(unpack(T.line))
 end
-local function bar(parent, color, width, height, point, x, y)
-    local t = parent:CreateTexture(nil, "ARTWORK")
+-- Textures of one layer have no guaranteed order. Anything drawn on top of a
+-- bar (a fill, a switch knob) needs a higher layer, or it can disappear.
+local function bar(parent, color, width, height, point, x, y, layer)
+    local t = parent:CreateTexture(nil, layer or "ARTWORK")
     solid(t, unpack(color))
     t:SetSize(width, height)
     t:SetPoint(point, x, y)
     return t
 end
+-- SetFont(file) discards the FontFamily alphabet fallbacks, and SetFontHeight
+-- resizes only the Latin member: on an English client every Cyrillic heading
+-- stayed at 12 next to a 21 point title. Use the game's own sized families.
+local FONTS = { { 11, "GameFontNormalSmall" }, { 13, "GameFontNormal" }, { 15, "GameFontNormalMed3" },
+    { 17, "GameFontNormalLarge" }, { 19, "GameFontNormalLarge2" }, { 22, "GameFontNormalHuge" }, { 99, "GameFontNormalHuge2" } }
 local function label(parent, text, size, color)
     local fs = parent:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-    -- SetFont(file) discards the FontFamily alphabet fallbacks. Keep the
-    -- inherited game font object so Cyrillic and Chinese work on English clients.
-    if type(fs.SetFontHeight) == "function" then
-        fs:SetFontHeight(size or 13)
-    else
-        fs:SetFontObject((size or 13) >= 16 and "GameFontNormalLarge" or
-            ((size or 13) <= 12 and "GameFontNormalSmall" or "GameFontNormal"))
+    local chosen = "GameFontNormal"
+    for _, entry in ipairs(FONTS) do
+        if _G[entry[2]] then chosen = entry[2] end
+        if (size or 13) <= entry[1] then break end
     end
+    fs:SetFontObject(chosen)
     fs:SetTextColor(unpack(color or TEXT))
     fs:SetJustifyH("LEFT")
     fs:SetText(text or "")
@@ -108,6 +113,12 @@ local function button(parent, text, width, height)
     highlight:SetAllPoints()
     solid(highlight, ACCENT[1], ACCENT[2], ACCENT[3], 0.12)
     return b
+end
+local function dropArrow(parent)
+    local arrow = parent:CreateTexture(nil, "ARTWORK")
+    arrow:SetSize(16, 16); arrow:SetPoint("RIGHT", -8, 0)
+    arrow:SetTexture("Interface\\ChatFrame\\ChatFrameExpandArrow") -- points right
+    if type(arrow.SetRotation) == "function" then arrow:SetRotation(-math.pi / 2) end
 end
 local function edit(parent, width)
     local e = frame("EditBox", nil, parent)
@@ -223,7 +234,9 @@ function UI:CollectRows(pageKey, query)
             local o, info = item.option, {}
             for i, key in ipairs(path) do info[i] = key end
             info[#info + 1] = item.key
-            if not UI:Evaluate(o, "hidden", info, false) then
+            -- The language has its own control in the title bar; the search
+            -- still finds it.
+            if not (o.mcdTitleBar and not searching) and not UI:Evaluate(o, "hidden", info, false) then
                 local disabled = inheritedDisabled or UI:Evaluate(o, "disabled", info, false)
                 local name = UI:Evaluate(o, "name", info, "")
                 local desc = UI:Evaluate(o, "desc", info, "")
@@ -464,7 +477,9 @@ function UI:ShowChoices(row, anchor)
     popup:ClearAllPoints()
     -- Fixed in the inspector column: even a bottom-of-list control cannot put
     -- the choices below the screen, and the current control stays visible.
-    if self.embeddedHost then
+    if row.below then
+        popup:SetPoint("TOPRIGHT", row.below, "BOTTOMRIGHT", 0, -4)
+    elseif self.embeddedHost then
         popup:SetPoint("TOPRIGHT", self.body, "TOPRIGHT", -16, -52)
     else
         popup:SetPoint("TOP", self.inspector, "TOP", 0, -8)
@@ -539,7 +554,7 @@ function UI:CreateRow(kind)
         local check = CreateFrame("CheckButton", nil, f)
         check:SetSize(46, 32); check:SetPoint("RIGHT", -10, 0)
         f.track = bar(check, T.line, 38, 18, "CENTER", 0, 0)
-        f.knob = bar(check, TEXT, 12, 12, "LEFT", 7, 0)
+        f.knob = bar(check, TEXT, 12, 12, "LEFT", 7, 0, "OVERLAY")
         f.title:ClearAllPoints(); f.title:SetPoint("LEFT", 14, 0); f.title:SetWidth(425)
         f.check = check
         local function apply()
@@ -562,8 +577,8 @@ function UI:CreateRow(kind)
         slider:SetOrientation("HORIZONTAL"); slider:SetSize(376, 18)
         slider:SetPoint("BOTTOMLEFT", 13, 17)
         bar(slider, T.line, 376, 4, "LEFT", 0, 0)
-        local fill = bar(slider, ACCENT, 1, 4, "LEFT", 0, 0)
-        local thumb = slider:CreateTexture(nil, "OVERLAY")
+        local fill = bar(slider, ACCENT, 1, 4, "LEFT", 0, 0, "OVERLAY")
+        local thumb = slider:CreateTexture(nil, "OVERLAY", nil, 2)
         thumb:SetSize(10, 16); solid(thumb, unpack(ACCENT))
         slider:SetThumbTexture(thumb)
         function f:UpdateFill(value)
@@ -662,9 +677,7 @@ function UI:CreateRow(kind)
         f.control.text:SetJustifyH("LEFT")
         f.control.text:ClearAllPoints()
         f.control.text:SetPoint("LEFT", 10, 0); f.control.text:SetPoint("RIGHT", -32, 0)
-        local arrow = f.control:CreateTexture(nil, "ARTWORK")
-        arrow:SetSize(20, 20); arrow:SetPoint("RIGHT", -6, 0)
-        arrow:SetTexture("Interface\\Buttons\\UI-ScrollBar-ScrollDownButton-Up")
+        dropArrow(f.control)
         f.control:SetScript("OnClick", function(self) UI:ShowDetails(f.row); UI:ShowChoices(f.row, self) end)
         f.control:SetScript("OnEnter", focus)
         f.control:SetScript("OnLeave", unfocus)
@@ -816,17 +829,27 @@ function UI:Rebuild(resetScroll)
         if page.category and page.category ~= category then
             category = page.category
             captionIndex = captionIndex + 1
+            -- A category is a heading, not a page: a filled strip in the accent
+            -- colour. Its pages sit indented below it on a guide line.
             local caption = self.navCaptions[captionIndex]
             if not caption then
-                caption = label(self.navChild, "", 11, T.muted)
-                caption:SetWidth(181)
+                caption = CreateFrame("Frame", nil, self.navChild)
+                caption.strip = caption:CreateTexture(nil, "BACKGROUND")
+                caption.strip:SetAllPoints(); solid(caption.strip, unpack(T.raised))
+                caption.text = label(caption, "", 13, ACCENT)
+                caption.text:SetPoint("LEFT", 8, 0); caption.text:SetWidth(177)
+                caption.guide = caption:CreateTexture(nil, "BORDER")
+                solid(caption.guide, unpack(T.line)); caption.guide:SetWidth(1)
                 self.navCaptions[captionIndex] = caption
             end
-            navY = navY + (captionIndex == 1 and 2 or 8)
-            caption:ClearAllPoints(); caption:SetPoint("TOPLEFT", 6, -navY)
-            caption:SetText(category); caption:Show()
-            navY = navY + max(13, caption:GetStringHeight()) + 3
+            navY = navY + 5
+            caption.text:SetText(category)
+            caption:ClearAllPoints(); caption:SetPoint("TOPLEFT", 0, -navY)
+            caption:SetSize(191, max(22, caption.text:GetStringHeight() + 8)); caption:Show()
+            caption.navY = navY
+            navY = navY + caption:GetHeight() + 2
         end
+        local indent = page.category and 14 or 0
         local b = self.navButtons[i]
         if not b then
             b = button(self.navChild, "", 191, 32); self.navButtons[i] = b
@@ -837,11 +860,18 @@ function UI:Rebuild(resetScroll)
         b:SetBackdropBorderColor(unpack(T.base))
         b.text:SetText(page.name); b.text:SetJustifyH("LEFT")
         -- Long translated names wrap instead of overflowing the button.
+        self.navMeasure:SetWidth(155 - indent)
         self.navMeasure:SetText(page.name)
-        local height = max(26, self.navMeasure:GetStringHeight() + 10)
+        local height = max(22, self.navMeasure:GetStringHeight() + 7)
         b.pageKey, b.navY = page.key, navY
-        b:ClearAllPoints(); b:SetPoint("TOPLEFT", 0, -navY); b:SetHeight(height)
+        b:ClearAllPoints(); b:SetPoint("TOPLEFT", indent, -navY); b:SetSize(191 - indent, height)
         navY = navY + height + 1
+        local owner = page.category and self.navCaptions[captionIndex]
+        if owner then
+            owner.guide:ClearAllPoints()
+            owner.guide:SetPoint("TOPLEFT", 6, -owner:GetHeight() - 2)
+            owner.guide:SetHeight(max(1, navY - owner.navY - owner:GetHeight() - 3))
+        end
         if not b.selectedMarker then
             b.selectedMarker = b:CreateTexture(nil, "ARTWORK")
             b.selectedMarker:SetPoint("TOPLEFT", 3, -4)
@@ -1046,6 +1076,7 @@ function UI:UpdateLabels()
     self.empty:SetText(L.UI_NO_RESULTS)
     self.closeButton.text:SetText("×")
     self.doneButton.text:SetText(L.UI_CLOSE)
+    self.languageButton.text:SetText(ns.Locale.nativeNames[ns.Locale:GetActiveLocale()] or "English")
     if self.choices then self.choices.title:SetText(L.UI_SELECT) end
 end
 
@@ -1070,8 +1101,10 @@ function UI:ConfigureLayout(embedded)
     self.detailScroll:SetSize(width, embedded and 79 or 402)
     self.detailChild:SetWidth(width - 2)
     self.detailTitle:SetWidth(width - 2); self.detailText:SetWidth(width - 2)
-    self.profile:ClearAllPoints(); self.profile:SetPoint("TOPRIGHT", embedded and -20 or -60, -25)
-    self.profile:SetWidth(embedded and 300 or 430)
+    self.profile:ClearAllPoints(); self.profile:SetPoint("TOPRIGHT", embedded and -172 or -208, -23)
+    self.profile:SetWidth(embedded and 270 or 400)
+    self.languageButton:ClearAllPoints()
+    self.languageButton:SetPoint("TOPRIGHT", embedded and -15 or -51, -15)
     self.status:SetWidth(embedded and 740 or 810)
     shown(self.closeButton, not embedded); shown(self.doneButton, not embedded)
     self:ShowDetails(nil)
@@ -1095,6 +1128,25 @@ function UI:Create()
     local version = label(w, Compat.GetAddonVersion(), 12, T.muted); version:SetPoint("TOPLEFT", 63, -45)
     local close = button(w, "X", 28, 28); self.closeButton = close; close:SetPoint("TOPRIGHT", -15, -15)
     close:SetScript("OnClick", function() w:Hide() end)
+    local language = button(w, "", 145, 28); self.languageButton = language
+    language:SetPoint("TOPRIGHT", -51, -15)
+    language.text:SetJustifyH("LEFT")
+    language.text:ClearAllPoints(); language.text:SetPoint("LEFT", 10, 0); language.text:SetPoint("RIGHT", -28, 0)
+    dropArrow(language)
+    local function languageRow()
+        local info = { "reloadGroup", "languageOverride" }
+        local option = ns.Config.options.args.reloadGroup.args.languageOverride
+        return { option = option, info = info, name = self:Evaluate(option, "name", info, ""),
+            desc = self:Evaluate(option, "desc", info, ""), below = language }
+    end
+    language:SetScript("OnClick", function()
+        if self.choices and self.choices:IsShown() then self:CloseChoices() else self:ShowChoices(languageRow()) end
+    end)
+    language:SetScript("OnEnter", function() self:ShowDetails(languageRow()) end)
+    -- The drag strip covers the whole title bar. On the same level it could
+    -- take the clicks meant for these two buttons.
+    close:SetFrameLevel(titleBar:GetFrameLevel() + 5)
+    language:SetFrameLevel(titleBar:GetFrameLevel() + 5)
     self.profile = label(w, "", 13, T.muted); self.profile:SetPoint("TOPRIGHT", -60, -25); self.profile:SetWidth(430); self.profile:SetJustifyH("RIGHT")
     self.search = edit(w, 194); self.search:SetPoint("TOPLEFT", 18, -76)
     self.search:SetTextInsets(9, 35, 0, 0)
@@ -1152,7 +1204,7 @@ function UI:Create()
     self.distanceValue = label(live, "", 28, ACCENT)
     self.distanceValue:SetPoint("TOPLEFT", 18, -48)
     bar(live, T.line, 230, 5, "BOTTOMLEFT", 18, 25)
-    self.distanceFill = bar(live, ACCENT, 1, 5, "BOTTOMLEFT", 18, 25)
+    self.distanceFill = bar(live, ACCENT, 1, 5, "BOTTOMLEFT", 18, 25, "OVERLAY")
     local inspector = frame("Frame", nil, w); self.inspector = inspector; inspector:SetPoint("TOPLEFT", 776, -76); inspector:SetSize(266, 533); backdrop(inspector)
     self.detailScroll = CreateFrame("ScrollFrame", nil, inspector); self.detailScroll:SetPoint("TOPLEFT", 16, -18); self.detailScroll:SetSize(234, 496)
     self.detailChild = CreateFrame("Frame", nil, self.detailScroll); self.detailChild:SetSize(232, 500); self.detailScroll:SetScrollChild(self.detailChild)

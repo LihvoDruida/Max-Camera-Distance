@@ -758,5 +758,6 @@ L["UI_FEATURE_OFF"] = "This feature is switched off. Turn it on to use the setti
 L["UI_WHEEL_HINT"] = "Shift + mouse wheel adjusts a slider; the plain wheel scrolls the page."
 L["UI_CAT_CAMERA"] = "Camera"
 L["UI_CAT_AUTOMATION"] = "Automatic Zoom"
-L["UI_CAT_WORLD"] = "World & Visuals"
+L["UI_CAT_COMBAT"] = "Combat"
+L["UI_CAT_SITUATIONS"] = "Situations"
 L["UI_CAT_SYSTEM"] = "Profiles & System"
