@@ -20,6 +20,11 @@ function Layout:Apply(options)
     end
     local general, presets, combat, extra = root.generalSettings.args, root.presetSettings.args,
         root.smartSettings.args, root.extraFeatures.args
+    -- Keep preset menus in distance order in every language.
+    local presetOrder = { "manual", "client_default", "close", "balanced", "far", "max" }
+    for _, option in pairs(presets) do
+        if option.type == "select" then option.sorting = presetOrder end
+    end
     root.generalSettings.order = 2
     local zoom = page("zoomSettings", "REACTIVE_ZOOM_HEADER", 3)
     move(general, zoom, { "zoomTransition", "moveViewDistance", "reactiveZoomHeader", "reactiveZoomDesc",
