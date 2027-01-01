@@ -1582,6 +1582,16 @@ CompatCase("settings round trip with AceDB", function(fl, mode, label)
     SettledInvariants(sim2, label)
 end)
 
+CompatCase("the player's gamepad movement angle survives logout", function(fl, mode, label)
+    for _, settings in ipairs({ true, false }) do
+        local sim = NewSim(fl, { cvarDelivery = mode, noGamepadSettings = not settings,
+            cvars = { GamePadFaceMovementMaxAngle = "60", GamePadFaceMovementMaxAngleCombat = "90" } })
+        sim:Logout()
+        Check(sim:GetCVarNumber("GamePadFaceMovementMaxAngle") == 60 and sim:GetCVarNumber("GamePadFaceMovementMaxAngleCombat") == 90,
+            label .. ": values the addon never changed are left alone", tostring(sim:GetCVarNumber("GamePadFaceMovementMaxAngle")))
+    end
+end)
+
 CompatCase("Forever gamepad mode follows Enable Gamepad UI", function(fl, mode, label)
     if not Emu.FLAVORS[fl].forever then return end
     local sim = NewSim(fl, { cvarDelivery = mode })
@@ -1613,6 +1623,20 @@ CompatCase("controls of the game's Gamepad page are left to it", function(fl, mo
     sim:Slash("gamepad"); sim:Advance(1)
     Check(sim:GetCVarNumber("GamePadCameraYawSpeed") == 2.5, label .. ": the player's speed is not overwritten",
         tostring(sim:GetCVarNumber("GamePadCameraYawSpeed")))
+    CheckClean(sim, label)
+end)
+
+-- Only builds without that page still let the addon relax the angles.
+CompatCase("relaxed gamepad face movement is undone", function(fl, mode, label)
+    if not Emu.FLAVORS[fl].forever then return end
+    local sim = NewSim(fl, { cvarDelivery = mode, noGamepadSettings = true,
+        cvars = { InputDeviceInterfaceStyle = "1", GamePadFaceMovementMaxAngle = "60" } })
+    sim:SetOption("gamePadRelaxFaceMovement", true)
+    sim:SetOption("gamePadEnableShoulderOutOfCombat", true); sim:SetOption("gamePadEnableShoulderInCombat", true); sim:Advance(1)
+    Check(sim:GetCVarNumber("GamePadFaceMovementMaxAngle") == 180, label .. ": relaxed with the shoulder camera")
+    sim:SetOption("gamePadEnableShoulderOutOfCombat", false); sim:SetOption("gamePadEnableShoulderInCombat", false); sim:Advance(1)
+    Check(sim:GetCVarNumber("GamePadFaceMovementMaxAngle") == 60, label .. ": the player's angle is back",
+        tostring(sim:GetCVarNumber("GamePadFaceMovementMaxAngle")))
     CheckClean(sim, label)
 end)
 

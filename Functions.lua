@@ -3475,10 +3475,8 @@ function Functions:PrepareForLogout()
         guard:Refresh(true)
     end
 
-    if ns.GamePad and ns.GamePad.RestoreFaceMovementDefaults then
-        pcall(ns.GamePad.RestoreFaceMovementDefaults, ns.GamePad)
-    elseif ns.GamePad and ns.GamePad.RefreshFaceMovement then
-        pcall(ns.GamePad.RefreshFaceMovement, ns.GamePad)
+    if ns.GamePad and ns.GamePad.ReleaseFaceMovement then
+        pcall(ns.GamePad.ReleaseFaceMovement, ns.GamePad)
     end
 end
 
