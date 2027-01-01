@@ -1,5 +1,5 @@
 {
-  "verified_date": "2026-12-14",
+  "verified_date": "2027-01-02",
   "regions": [
     "US",
     "EU",
@@ -30,11 +30,11 @@
         "CN"
       ],
       "builds": {
-        "US": 71423,
-        "EU": 71423,
-        "KR": 71423,
-        "TW": 71423,
-        "CN": 71423
+        "US": 71586,
+        "EU": 71586,
+        "KR": 71586,
+        "TW": 71586,
+        "CN": 71586
       },
       "suffixes": [
         "Mainline"
@@ -145,17 +145,20 @@
         "CN"
       ],
       "builds": {
-        "US": 71346,
-        "EU": 71346,
-        "KR": 71346,
-        "TW": 71346,
-        "CN": 71346
+        "US": 71619,
+        "EU": 71619,
+        "KR": 71619,
+        "TW": 71619,
+        "CN": 71619
       },
       "suffixes": [
         "Camelot"
       ],
       "flavor": "forever",
       "expansion": "World of Warcraft: Forever",
+      "test_interfaces": [
+        16002
+      ],
       "extra_files": [
         "Forever.lua"
       ],
@@ -187,6 +190,7 @@
     "https://worldofwarcraft.blizzard.com/en-us/news/24304162",
     "https://worldofwarcraft.blizzard.com/en-us/",
     "https://wow.blizzard.cn/classic/home.html",
-    "https://wow.blizzard.cn/news/20260910/43790_1313526.html"
+    "https://wow.blizzard.cn/news/20260910/43790_1313526.html",
+    "https://wago.tools/api/builds"
   ]
 }
