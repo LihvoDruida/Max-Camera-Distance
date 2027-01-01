@@ -281,7 +281,7 @@ function Emu.New(opts)
 
     local sim = {
         flavorKey = flavorKey, flavor = flavor, modern = modern, ratio = ratio, maxYards = maxYards,
-        now = 1000, frameTime = 1 / 60,
+        now = 1000, frameTime = opts.frameTime or 1 / 60,
         errors = {}, blocked = {}, violations = {}, chat = {}, eventLog = {},
         cvarDelivery = opts.cvarDelivery or "sync",
         restricted = opts.restricted and true or false,
