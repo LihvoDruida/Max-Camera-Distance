@@ -452,12 +452,16 @@ eventHandlers.PLAYER_LOGIN = function()
     MarkRuntimeVariablesReady()
     ResolveOptionalLibs()
 
-    if ns.Database and ns.Database.UpgradeFallbackDB then
-        SafeCall(ns.Database.UpgradeFallbackDB, "UpgradeFallbackDB", ns.Database)
-    end
-
     if ns.Database and not ns.Database.db and ns.Database.InitDB then
         SafeCall(ns.Database.InitDB, "InitDB", ns.Database)
+    end
+    -- Before anything writes a CVar: a new profile adopts the game's settings.
+    if ns.Database and ns.Database.AdoptClientSettings then
+        SafeCall(ns.Database.AdoptClientSettings, "AdoptClientSettings", ns.Database)
+    end
+
+    if ns.Database and ns.Database.UpgradeFallbackDB then
+        SafeCall(ns.Database.UpgradeFallbackDB, "UpgradeFallbackDB", ns.Database)
     end
 
     if ns.Config and ns.Config.EnsureRegistered then
