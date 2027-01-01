@@ -6,17 +6,33 @@ ns.SettingsWindow = UI
 local Compat = ns.Compat
 local unpack = unpack
 local floor, min, max = math.floor, math.min, math.max
-local GOLD = { 0.86, 0.69, 0.40 }
-local TEXT = { 0.88, 0.83, 0.72 }
-local BG = "Interface\\Tooltips\\UI-Tooltip-Background"
-local EDGE = "Interface\\Tooltips\\UI-Tooltip-Border"
+-- 60/30/10 is a visual hierarchy: quiet base, raised surfaces, limited
+-- accents. Palette selection follows product identity, not the API family.
+local function rgb(hex)
+    return { floor(hex / 65536) / 255, floor(hex / 256) % 256 / 255, hex % 256 / 255, 1 }
+end
+local themes = {
+    retail = { base = 0x101620, panel = 0x192331, raised = 0x243346, line = 0x3C5067,
+        accent = 0xFFCB71, text = 0xF3F1E9, muted = 0xB1C1D3, selected = 0x393329 },
+    forever = { base = 0x151914, panel = 0x222B22, raised = 0x303D31, line = 0x52604B,
+        accent = 0xFFB66C, text = 0xFCF2DE, muted = 0xC0CBB2, selected = 0x443526 },
+    wrath = { base = 0x081321, panel = 0x102539, raised = 0x193950, line = 0x315B78,
+        accent = 0x7ADFFF, text = 0xEAF8FF, muted = 0xA6C6DD, selected = 0x16465F },
+}
+UI.themeKey = Compat.IS_FOREVER and "forever"
+    or ((Compat.IS_WRATH_CLASSIC or Compat.IS_TITAN_REFORGED) and "wrath") or "retail"
+local T = {}
+for key, value in pairs(themes[UI.themeKey]) do T[key] = rgb(value) end
+UI.theme = T
+local ACCENT, TEXT = T.accent, T.text
+local BG = "Interface\\Buttons\\WHITE8X8"
 local L = setmetatable({}, { __index = function(_, key) return ns.Locale:Get(key) end })
 local CONTROL_NAMES = { "check", "slider", "number", "control", "input", "labelHit", "open" }
 local BANDS = {
-    header = { 0.43, 0.34, 0.20, 0.22 },
+    header = T.panel,
     notice = { 0.55, 0.33, 0.10, 0.30 },
 }
-local SECTION_GAP = 12
+local SECTION_GAP = 18
 -- Keep the landing page deliberately short; every entry reuses the original
 -- option get/set/availability handlers and profile storage.
 local OVERVIEW_SECTIONS = {
@@ -51,10 +67,16 @@ local function frame(kind, name, parent)
     return CreateFrame(kind or "Frame", name, parent, BackdropTemplateMixin and "BackdropTemplate" or nil)
 end
 local function backdrop(f, color)
-    f:SetBackdrop({ bgFile = BG, edgeFile = EDGE, tile = true, tileSize = 16, edgeSize = 12,
-        insets = { left = 3, right = 3, top = 3, bottom = 3 } })
-    f:SetBackdropColor(unpack(color or { 0.07, 0.055, 0.045, 0.98 }))
-    f:SetBackdropBorderColor(0.43, 0.34, 0.20, 1)
+    f:SetBackdrop({ bgFile = BG, edgeFile = BG, edgeSize = 1 })
+    f:SetBackdropColor(unpack(color or T.panel))
+    f:SetBackdropBorderColor(unpack(T.line))
+end
+local function bar(parent, color, width, height, point, x, y)
+    local t = parent:CreateTexture(nil, "ARTWORK")
+    solid(t, unpack(color))
+    t:SetSize(width, height)
+    t:SetPoint(point, x, y)
+    return t
 end
 local function label(parent, text, size, color)
     local fs = parent:CreateFontString(nil, "OVERLAY", "GameFontNormal")
@@ -74,18 +96,20 @@ end
 local function button(parent, text, width, height)
     local b = frame("Button", nil, parent)
     b:SetSize(width or 160, height or 28)
-    backdrop(b, { 0.12, 0.10, 0.075, 1 })
+    backdrop(b, T.raised)
     b.text = label(b, text)
     b.text:SetPoint("LEFT", 10, 0)
     b.text:SetPoint("RIGHT", -10, 0)
     b.text:SetJustifyH("CENTER")
-    b:SetHighlightTexture("Interface\\QuestFrame\\UI-QuestTitleHighlight", "ADD")
+    local highlight = b:CreateTexture(nil, "HIGHLIGHT")
+    highlight:SetAllPoints()
+    solid(highlight, ACCENT[1], ACCENT[2], ACCENT[3], 0.12)
     return b
 end
 local function edit(parent, width)
     local e = frame("EditBox", nil, parent)
     e:SetSize(width, 28)
-    backdrop(e, { 0.025, 0.02, 0.015, 1 })
+    backdrop(e, T.base)
     e:SetFontObject("GameFontHighlightSmall")
     e:SetTextInsets(9, 9, 0, 0)
     e:SetAutoFocus(false)
@@ -258,14 +282,14 @@ end
 -- Rebuild re-sorts pages and re-measures every row; it is requested only when
 -- a changed text no longer fits its measured row height.
 function UI:RowHeightFor(kind, text, gap)
-    self.measure:SetWidth((kind == "toggle" or kind == "multiselect") and 451 or 485)
+    self.measure:SetWidth((kind == "toggle" or kind == "multiselect") and 425 or (kind == "header" and 380 or 485))
     self.measure:SetText(text)
     local textHeight = self.measure:GetStringHeight()
     if kind == "description" then return max(38, textHeight + 23) end
     if kind == "header" then return max(36, textHeight + 22) + (gap or 0) end
     if kind == "range" then return max(88, textHeight + 61) end
     if kind == "select" or kind == "input" then return max(80, textHeight + 54) end
-    return max(46, textHeight + 23)
+    return max(50, textHeight + 26)
 end
 
 function UI:RefreshDynamicRows()
@@ -298,9 +322,9 @@ function UI:ShowDetails(row)
     if row and row == self.detailRow then return end
     self.detailRow = row
     self.detailTitle:SetText(row and clean(row.name) or L.UI_HELP_TITLE)
-    local text = row and row.desc or L.UI_HELP_DESC
-    if row and row.disabled then text = text .. "\n\n|cffcda86c" .. L.UI_DISABLED .. "|r" end
-    if row and row.trail then text = text .. "\n\n|cff9b8769" .. clean(row.trail) .. "|r" end
+    local text = row and row.desc or (L.UI_HELP_DESC .. "\n\n" .. L.UI_WHEEL_HINT)
+    if row and row.disabled then text = text .. "\n\n" .. L.UI_DISABLED end
+    if row and row.trail then text = text .. "\n\n" .. clean(row.trail) end
     self.detailText:SetText(text ~= "" and text or L.UI_HELP_DESC)
     self.detailChild:SetHeight(max(200, self.detailText:GetStringHeight() + self.detailTitle:GetStringHeight() + 25))
     self.detailScroll:SetVerticalScroll(0)
@@ -361,7 +385,7 @@ function UI:Confirm(text, callback)
         tint:SetAllPoints(); solid(tint, 0, 0, 0, 0.75)
         local panel = frame("Frame", nil, overlay)
         panel:SetSize(430, 155); panel:SetPoint("CENTER"); backdrop(panel)
-        overlay.text = label(panel, "", 15, GOLD)
+        overlay.text = label(panel, "", 15, ACCENT)
         overlay.text:SetPoint("TOPLEFT", 24, -23); overlay.text:SetWidth(382)
         local yes = button(panel, L.UI_CONFIRM, 180)
         yes:SetPoint("BOTTOMLEFT", 23, 22)
@@ -403,7 +427,7 @@ function UI:ShowChoices(row, anchor)
         popup:EnableMouse(true)
         local close = button(popup, "X", 25, 25); close:SetPoint("TOPRIGHT", -7, -7)
         close:SetScript("OnClick", function() self:CloseChoices() end)
-        popup.title = label(popup, L.UI_SELECT, 14, GOLD)
+        popup.title = label(popup, L.UI_SELECT, 14, ACCENT)
         popup.title:SetPoint("TOPLEFT", 13, -14); popup.title:SetWidth(196)
         popup.scroll = CreateFrame("ScrollFrame", nil, popup)
         popup.scroll:SetPoint("TOPLEFT", 10, -45); popup.scroll:SetPoint("BOTTOMRIGHT", -10, 12)
@@ -459,7 +483,7 @@ function UI:CreateRow(kind)
     local f = frame("Frame", nil, self.content)
     f.kind = kind
     f:EnableMouse(false)
-    f.title = label(f, "", 13)
+    f.title = label(f, "", 14, kind == "description" and T.muted or TEXT)
     -- Section bands and notices.
     f.band = f:CreateTexture(nil, "BACKGROUND")
     f.band:SetPoint("TOPLEFT", 4, 0); f.band:SetPoint("BOTTOMRIGHT", -4, 0)
@@ -467,26 +491,24 @@ function UI:CreateRow(kind)
     if kind ~= "header" and kind ~= "description" then
         f.surface = f:CreateTexture(nil, "BACKGROUND")
         f.surface:SetAllPoints()
-        solid(f.surface, 0.11, 0.095, 0.072, 0.50)
+        solid(f.surface, unpack(T.base))
     end
     local function focus()
         UI:ShowDetails(f.row)
-        if f.surface then solid(f.surface, 0.18, 0.145, 0.10, 0.78) end
+        if f.surface then solid(f.surface, unpack(T.raised)) end
     end
     local function unfocus()
-        if f.surface then solid(f.surface, 0.11, 0.095, 0.072, 0.50) end
+        if f.surface then solid(f.surface, unpack(T.base)) end
     end
     f.title:SetPoint("TOPLEFT", 12, -11)
     f.title:SetWidth(485)
     f.title:SetJustifyV("TOP")
     if kind == "toggle" or kind == "multiselect" then
         local check = CreateFrame("CheckButton", nil, f)
-        check:SetSize(25, 25); check:SetPoint("LEFT", 10, 0)
-        check:SetNormalTexture("Interface\\Buttons\\UI-CheckBox-Up")
-        check:SetPushedTexture("Interface\\Buttons\\UI-CheckBox-Down")
-        check:SetHighlightTexture("Interface\\Buttons\\UI-CheckBox-Highlight", "ADD")
-        check:SetCheckedTexture("Interface\\Buttons\\UI-CheckBox-Check")
-        f.title:ClearAllPoints(); f.title:SetPoint("LEFT", 43, 0); f.title:SetWidth(451)
+        check:SetSize(46, 32); check:SetPoint("RIGHT", -10, 0)
+        f.track = bar(check, T.line, 38, 18, "CENTER", 0, 0)
+        f.knob = bar(check, TEXT, 12, 12, "LEFT", 7, 0)
+        f.title:ClearAllPoints(); f.title:SetPoint("LEFT", 14, 0); f.title:SetWidth(425)
         f.check = check
         local function apply()
             local row = f.row
@@ -498,7 +520,7 @@ function UI:CreateRow(kind)
         check:SetScript("OnLeave", unfocus)
         -- The label is part of the click target, not only the small box.
         local hit = CreateFrame("Button", nil, f)
-        hit:SetPoint("TOPLEFT", 40, 0); hit:SetPoint("BOTTOMRIGHT", 0, 0)
+        hit:SetPoint("TOPLEFT", 0, 0); hit:SetPoint("BOTTOMRIGHT", -56, 0)
         hit:SetScript("OnClick", function() if f.row and not f.row.disabled then apply() end end)
         hit:SetScript("OnEnter", focus)
         hit:SetScript("OnLeave", unfocus)
@@ -506,12 +528,21 @@ function UI:CreateRow(kind)
     elseif kind == "range" then
         local slider = frame("Slider", nil, f)
         slider:SetOrientation("HORIZONTAL"); slider:SetSize(376, 18)
-        slider:SetPoint("BOTTOMLEFT", 13, 13)
-        backdrop(slider, { 0.015, 0.012, 0.01, 1 })
-        slider:SetThumbTexture("Interface\\Buttons\\UI-SliderBar-Button-Horizontal")
+        slider:SetPoint("BOTTOMLEFT", 13, 17)
+        bar(slider, T.line, 376, 4, "LEFT", 0, 0)
+        local fill = bar(slider, ACCENT, 1, 4, "LEFT", 0, 0)
+        local thumb = slider:CreateTexture(nil, "OVERLAY")
+        thumb:SetSize(10, 16); solid(thumb, unpack(ACCENT))
+        slider:SetThumbTexture(thumb)
+        function f:UpdateFill(value)
+            local lo, hi = slider:GetMinMaxValues()
+            local fraction = hi > lo and (value - lo) / (hi - lo) or 0
+            fill:SetWidth(max(1, min(376, 376 * fraction)))
+            shown(fill, fraction > 0)
+        end
         if type(slider.SetObeyStepOnDrag) == "function" then slider:SetObeyStepOnDrag(true) end
-        slider.low = label(f, "", 10, GOLD); slider.low:SetPoint("BOTTOMLEFT", 14, 0)
-        slider.high = label(f, "", 10, GOLD); slider.high:SetPoint("BOTTOMRIGHT", -130, 0)
+        slider.low = label(f, "", 11, T.muted); slider.low:SetPoint("BOTTOMLEFT", 14, 0)
+        slider.high = label(f, "", 11, T.muted); slider.high:SetPoint("BOTTOMRIGHT", -130, 0)
         local number = edit(f, 91); number:SetPoint("BOTTOMRIGHT", -14, 9)
         number:SetScript("OnEditFocusGained", function() UI.interacting = true; UI:ShowDetails(f.row) end)
         number:SetScript("OnEnter", focus)
@@ -530,6 +561,7 @@ function UI:CreateRow(kind)
         slider:SetScript("OnValueChanged", function(_, value)
             if f.syncing then return end
             f.pendingValue = normal(value)
+            f:UpdateFill(f.pendingValue)
             number:SetText(string.format("%g", f.pendingValue))
         end)
         slider:SetScript("OnMouseDown", function() UI.interacting = true end)
@@ -620,14 +652,14 @@ function UI:CreateRow(kind)
         f.control:SetScript("OnLeave", unfocus)
         f.title:Hide()
     elseif kind == "header" then
-        f.title:SetTextColor(unpack(GOLD))
+        f.title:SetTextColor(unpack(ACCENT))
         f.title:ClearAllPoints(); f.title:SetPoint("BOTTOMLEFT", 14, 10); f.title:SetWidth(479)
         local line = f:CreateTexture(nil, "BORDER")
         line:SetHeight(1); line:SetPoint("BOTTOMLEFT", 4, 0); line:SetPoint("BOTTOMRIGHT", -4, 0)
-        solid(line, 0.46, 0.34, 0.17, 0.85)
+        solid(line, unpack(T.line))
         f.mark = f:CreateTexture(nil, "BORDER")
         f.mark:SetWidth(3); f.mark:SetPoint("BOTTOMLEFT", 4, 1)
-        solid(f.mark, unpack(GOLD))
+        solid(f.mark, unpack(ACCENT))
         -- Overview sections link to their full page.
         f.open = button(f, L.UI_OPEN, 96, 24)
         f.open:SetPoint("BOTTOMRIGHT", -10, 6)
@@ -654,19 +686,24 @@ function UI:BindRow(f, row)
         f.open.text:SetText(L.UI_OPEN)
         f.title:SetWidth(row.option.mcdPage and 380 or 479)
     end
-    f:SetAlpha(row.disabled and 0.55 or 1)
-    if f.surface then solid(f.surface, 0.11, 0.095, 0.072, 0.50) end
+    f:SetAlpha(row.disabled and 0.68 or 1)
+    if f.surface then solid(f.surface, unpack(T.base)) end
     f:EnableMouse(false)
     local o = row.option
     if f.check then
-        f.check:SetChecked(self:Evaluate(o, "get", row.info, false, row.choice))
+        local checked = self:Evaluate(o, "get", row.info, false, row.choice)
+        f.check:SetChecked(checked)
+        solid(f.track, unpack(checked and ACCENT or T.line))
+        solid(f.knob, unpack(checked and T.base or TEXT))
+        f.knob:ClearAllPoints()
+        f.knob:SetPoint(checked and "RIGHT" or "LEFT", checked and -7 or 7, 0)
         enabled(f.check, not row.disabled)
     elseif f.slider then
         f.slider:SetMinMaxValues(o.min, o.max)
         f.slider:SetValueStep(o.step or 1)
         local value = self:Evaluate(o, "get", row.info, o.min)
         value = tonumber(value) or o.min
-        f.slider:SetValue(value); enabled(f.slider, not row.disabled)
+        f.slider:SetValue(value); f:UpdateFill(value); enabled(f.slider, not row.disabled)
         f.number:SetText(string.format("%g", value)); f.number:EnableMouse(not row.disabled)
         enabled(f.number, not row.disabled)
         f.slider.low:SetText(string.format("%g", o.min)); f.slider.high:SetText(string.format("%g", o.max))
@@ -748,7 +785,7 @@ function UI:Rebuild(resetScroll)
             captionIndex = captionIndex + 1
             local caption = self.navCaptions[captionIndex]
             if not caption then
-                caption = label(self.navChild, "", 11, { 0.62, 0.53, 0.38 })
+                caption = label(self.navChild, "", 11, T.muted)
                 caption:SetWidth(181)
                 self.navCaptions[captionIndex] = caption
             end
@@ -761,9 +798,10 @@ function UI:Rebuild(resetScroll)
         if not b then
             b = button(self.navChild, "", 191, 32); self.navButtons[i] = b
             b.dot = b:CreateTexture(nil, "OVERLAY")
-            b.dot:SetSize(8, 8); b.dot:SetPoint("RIGHT", -10, 0)
+            b.dot:SetSize(6, 6); b.dot:SetPoint("RIGHT", -10, 0)
             b.text:ClearAllPoints(); b.text:SetPoint("LEFT", 12, 0); b.text:SetPoint("RIGHT", -24, 0)
         end
+        b:SetBackdropBorderColor(unpack(T.base))
         b.text:SetText(page.name); b.text:SetJustifyH("LEFT")
         -- Long translated names wrap instead of overflowing the button.
         self.navMeasure:SetText(page.name)
@@ -776,17 +814,17 @@ function UI:Rebuild(resetScroll)
             b.selectedMarker:SetPoint("TOPLEFT", 3, -4)
             b.selectedMarker:SetPoint("BOTTOMLEFT", 3, 4)
             b.selectedMarker:SetWidth(3)
-            solid(b.selectedMarker, unpack(GOLD))
+            solid(b.selectedMarker, unpack(ACCENT))
         end
         shown(b.selectedMarker, self.pageKey == page.key)
-        b.text:SetTextColor(unpack(self.pageKey == page.key and GOLD or TEXT))
-        b:SetBackdropColor(self.pageKey == page.key and 0.23 or 0.08, 0.14, 0.08, 0.8)
+        b.text:SetTextColor(unpack(self.pageKey == page.key and ACCENT or TEXT))
+        b:SetBackdropColor(unpack(self.pageKey == page.key and T.selected or T.base))
         -- Green: the page's feature is on. Grey: switched off. None: no switch.
         local state = self:PageEnabled(page)
         if state == nil then
             b.dot:Hide()
         else
-            if state then solid(b.dot, 0.40, 0.82, 0.45, 1) else solid(b.dot, 0.42, 0.40, 0.37, 1) end
+            if state then solid(b.dot, unpack(ACCENT)) else solid(b.dot, unpack(T.line)) end
             b.dot:Show()
         end
         b:SetScript("OnClick", function() self:SelectPage(item.key) end); b:Show()
@@ -947,7 +985,7 @@ end
 function UI:UpdateLabels()
     self.searchHint:SetText(L.UI_SEARCH)
     self.empty:SetText(L.UI_NO_RESULTS)
-    self.closeButton.text:SetText("X")
+    self.closeButton.text:SetText("×")
     self.doneButton.text:SetText(L.UI_CLOSE)
     if self.choices then self.choices.title:SetText(L.UI_SELECT) end
 end
@@ -979,8 +1017,9 @@ end
 function UI:Create()
     local w = frame("Frame", "MaxCameraDistanceSettingsWindow", UIParent)
     self.window = w; w:SetSize(1060, 670); w:SetPoint("CENTER")
-    w:SetFrameStrata("DIALOG"); backdrop(w)
+    w:SetFrameStrata("DIALOG"); backdrop(w, T.base)
     w:EnableMouse(true); w:SetMovable(true); w:SetClampedToScreen(true)
+    bar(w, ACCENT, 3, 36, "TOPLEFT", 9, -16)
     local titleBar = CreateFrame("Frame", nil, w)
     titleBar:SetPoint("TOPLEFT", 0, 0); titleBar:SetPoint("TOPRIGHT", 0, 0); titleBar:SetHeight(68)
     titleBar:EnableMouse(true); titleBar:RegisterForDrag("LeftButton")
@@ -989,11 +1028,11 @@ function UI:Create()
     if UISpecialFrames then table.insert(UISpecialFrames, w:GetName()) end
     local icon = w:CreateTexture(nil, "ARTWORK"); icon:SetSize(32, 32)
     icon:SetPoint("TOPLEFT", 20, -17); icon:SetTexture("Interface\\AddOns\\" .. addonName .. "\\assets\\icon")
-    local title = label(w, "Max Camera Distance", 21, GOLD); title:SetPoint("TOPLEFT", 62, -19)
-    local version = label(w, Compat.GetAddonVersion(), 12); version:SetPoint("TOPLEFT", 63, -45)
+    local title = label(w, "Max Camera Distance", 21, ACCENT); title:SetPoint("TOPLEFT", 62, -19)
+    local version = label(w, Compat.GetAddonVersion(), 12, T.muted); version:SetPoint("TOPLEFT", 63, -45)
     local close = button(w, "X", 28, 28); self.closeButton = close; close:SetPoint("TOPRIGHT", -15, -15)
     close:SetScript("OnClick", function() w:Hide() end)
-    self.profile = label(w, "", 12); self.profile:SetPoint("TOPRIGHT", -60, -25); self.profile:SetWidth(430); self.profile:SetJustifyH("RIGHT")
+    self.profile = label(w, "", 13, T.muted); self.profile:SetPoint("TOPRIGHT", -60, -25); self.profile:SetWidth(430); self.profile:SetJustifyH("RIGHT")
     self.search = edit(w, 194); self.search:SetPoint("TOPLEFT", 18, -76)
     self.search:SetTextInsets(9, 35, 0, 0)
     self.clearSearch = button(w, "X", 25, 24)
@@ -1006,7 +1045,7 @@ function UI:Create()
     self.search:SetScript("OnTextChanged", function() self.searchDelay = 0.14; self.dirty = true end)
     self.search:SetScript("OnEscapePressed", function(e) e:SetText(""); e:ClearFocus() end)
     self.search:SetScript("OnEnterPressed", function(e) e:ClearFocus() end)
-    self.searchHint = label(w, L.UI_SEARCH, 12, { 0.50, 0.46, 0.39 })
+    self.searchHint = label(w, L.UI_SEARCH, 12, T.muted)
     self.searchHint:SetPoint("LEFT", self.search, "LEFT", 10, 0)
     self.nav = CreateFrame("ScrollFrame", nil, w)
     self.nav:SetPoint("TOPLEFT", 19, -117); self.nav:SetSize(194, 490)
@@ -1018,14 +1057,14 @@ function UI:Create()
     self.nav:SetScript("OnMouseWheel", function(f, d) f:SetVerticalScroll(max(0, min(f:GetVerticalScrollRange(), f:GetVerticalScroll() - d * 40))) end)
     self.navButtons, self.pools = {}, {}
     local body = frame("Frame", nil, w); self.body = body; body:SetPoint("TOPLEFT", 225, -76); body:SetSize(538, 533); backdrop(body)
-    self.pageTitle = label(body, "", 17, GOLD); self.pageTitle:SetPoint("TOPLEFT", 18, -16); self.pageTitle:SetWidth(330)
+    self.pageTitle = label(body, "", 19, TEXT); self.pageTitle:SetPoint("TOPLEFT", 18, -16); self.pageTitle:SetWidth(330)
     self.resultCount = label(body, "", 11)
     self.resultCount:SetPoint("TOPRIGHT", -18, -20)
     self.resultCount:SetWidth(150); self.resultCount:SetJustifyH("RIGHT")
     self.scroll = CreateFrame("ScrollFrame", nil, body)
     self.scroll:SetPoint("TOPLEFT", 10, -52); self.scroll:SetSize(507, 467)
     self.content = CreateFrame("Frame", nil, self.scroll); self.content:SetSize(507, 1); self.scroll:SetScrollChild(self.content)
-    self.measure = label(w, "", 13); self.measure:SetWidth(485); self.measure:Hide()
+    self.measure = label(w, "", 14); self.measure:SetWidth(485); self.measure:Hide()
     self.navMeasure = label(w, "", 13); self.navMeasure:SetWidth(155); self.navMeasure:Hide()
     self.scroll:EnableMouseWheel(true)
     self.scroll:SetScript("OnMouseWheel", function(f, d)
@@ -1045,12 +1084,13 @@ function UI:Create()
     local inspector = frame("Frame", nil, w); self.inspector = inspector; inspector:SetPoint("TOPLEFT", 776, -76); inspector:SetSize(266, 533); backdrop(inspector)
     self.detailScroll = CreateFrame("ScrollFrame", nil, inspector); self.detailScroll:SetPoint("TOPLEFT", 16, -18); self.detailScroll:SetSize(234, 496)
     self.detailChild = CreateFrame("Frame", nil, self.detailScroll); self.detailChild:SetSize(232, 500); self.detailScroll:SetScrollChild(self.detailChild)
-    self.detailTitle = label(self.detailChild, "", 16, GOLD); self.detailTitle:SetPoint("TOPLEFT", 0, 0); self.detailTitle:SetWidth(232)
-    self.detailText = label(self.detailChild, "", 13); self.detailText:SetPoint("TOPLEFT", self.detailTitle, "BOTTOMLEFT", 0, -18); self.detailText:SetWidth(232)
+    self.detailTitle = label(self.detailChild, "", 16, ACCENT); self.detailTitle:SetPoint("TOPLEFT", 0, 0); self.detailTitle:SetWidth(232)
+    self.detailText = label(self.detailChild, "", 14); self.detailText:SetPoint("TOPLEFT", self.detailTitle, "BOTTOMLEFT", 0, -18); self.detailText:SetWidth(232)
     self.detailScroll:EnableMouseWheel(true)
     self.detailScroll:SetScript("OnMouseWheel", function(f, d) f:SetVerticalScroll(max(0, min(f:GetVerticalScrollRange(), f:GetVerticalScroll() - d * 50))) end)
-    self.status = label(w, "", 11); self.status:SetPoint("BOTTOMLEFT", 22, 27); self.status:SetWidth(810)
+    self.status = label(w, "", 12, T.muted); self.status:SetPoint("BOTTOMLEFT", 22, 27); self.status:SetWidth(810)
     local done = button(w, L.UI_CLOSE, 172, 30); self.doneButton = done; done:SetPoint("BOTTOMRIGHT", -19, 18)
+    done:SetBackdropBorderColor(unpack(ACCENT)); done.text:SetTextColor(unpack(ACCENT))
     done:SetScript("OnClick", function() w:Hide() end)
     w:SetScript("OnHide", function()
         self.interacting = false
