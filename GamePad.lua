@@ -223,6 +223,10 @@ local function SetCVarManaged(name, value)
     if guard and guard.EndInternalWrite then
         guard:EndInternalWrite()
     end
+    -- The CVAR_UPDATE of this write may only arrive on the next frame.
+    if ok and ns.Functions and ns.Functions.NoteInternalCVarWrite then
+        ns.Functions:NoteInternalCVarWrite(name, value, GetNumber(name))
+    end
 
     return ok and true or false
 end
@@ -789,8 +793,10 @@ end
 
 local function RestoreSavedFaceCVars(useDefaultsWhenMissing)
     for _, name in ipairs(FACE_MOVEMENT_CVARS) do
-        if GamePad:CanManage(name) then
-            local restore = savedFaceMovement[name]
+        local restore = savedFaceMovement[name]
+        -- A value this addon replaced is always put back, even if the game's
+        -- own control for it has appeared since.
+        if restore ~= nil or GamePad:CanManage(name) then
             if restore == nil and useDefaultsWhenMissing then
                 restore = GetClientDefault(name)
             end
@@ -845,6 +851,13 @@ end
 
 function GamePad:RestoreFaceMovementDefaults()
     RestoreSavedFaceCVars(true)
+end
+
+-- Logout: give back only what was replaced in this session. Resetting to the
+-- client defaults here wiped the player's own angles on every logout and
+-- /reload, on every client, whether or not the option had ever been used.
+function GamePad:ReleaseFaceMovement()
+    RestoreSavedFaceCVars(false)
 end
 
 -- =====================================================================
@@ -1191,6 +1204,12 @@ function GamePad:OnCVarUpdate(cvarName, eventValue)
                 GamePad:Refresh(true)
             end)
         end
+        return true
+    end
+
+    -- A late event of this module's own write says nothing about the player.
+    if lowered:find("gamepad", 1, true) and ns.Functions and ns.Functions.ConsumeInternalCVarEcho
+        and ns.Functions:ConsumeInternalCVarEcho(cvarName, eventValue) then
         return true
     end
 
