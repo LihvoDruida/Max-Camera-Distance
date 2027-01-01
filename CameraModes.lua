@@ -27,8 +27,13 @@ local function VehicleCamera()
         return "vehicle_ui"
     end
     -- A replacement bar alone can just be a quest ability or riding spells.
-    if Bar("HasOverrideActionBar") and Read(_G.UnitInVehicle, "player") then
-        return "override_vehicle"
+    if Read(_G.UnitInVehicle, "player") and not Read(_G.UnitOnTaxi, "player") then
+        if Bar("HasOverrideActionBar") then return "override_vehicle" end
+        -- Some quest vehicles provide no aiming or action-bar API. Leave
+        -- these alone unless the player opted into ordinary vehicle zoom.
+        local database = ns.Database and ns.Database.db
+        local db = database and database.profile
+        if not (db and db.autoMountZoom and db.mountZoomInVehicle) then return "vehicle" end
     end
 end
 
@@ -66,8 +71,17 @@ function Modes:Scene(event, now)
 end
 
 local poll
-function Modes:Refresh(event)
+function Modes:Refresh(event, value, showUI, controlSeat)
     local now = GetTime()
+    if event == "VEHICLE_ANGLE_SHOW" then
+        -- The same event hides the aiming control with shouldShow=false.
+        self.angleShown = Compat.IsTruthy(value)
+    elseif event == "UNIT_ENTERED_VEHICLE" then
+        -- Some clients only supply these flags in the vehicle event.
+        self.seat = Compat.IsTruthy(value) or (Compat.IsTruthy(showUI) and Compat.IsTruthy(controlSeat))
+    elseif event == "UNIT_EXITED_VEHICLE" or event == "PLAYER_ENTERING_WORLD" then
+        self.angleShown, self.seat = nil, nil
+    end
     if event == "UNIT_ENTERING_VEHICLE" then
         -- The aiming UI can appear several frames after the seat change.
         self.entering = now + 0.6
@@ -75,6 +89,12 @@ function Modes:Refresh(event)
         self.entering = nil
     end
     local reason = self:Scene(event, now) or VehicleCamera()
+    -- Recover if the client dropped the exit event.
+    if (self.angleShown or self.seat) and event == nil and Read(_G.UnitInVehicle, "player") == false then
+        self.angleShown, self.seat = nil, nil
+    end
+    if not reason and self.angleShown then reason = "aim" end
+    if not reason and self.seat then reason = "control_seat" end
     if not reason and self.entering and now < self.entering then reason = "boarding" end
     self.reason = reason
     local F = ns.Functions
