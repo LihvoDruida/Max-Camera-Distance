@@ -1,5 +1,11 @@
 # Unreleased
 
+- Camera options changed in the game's own menus (mouse look speed, collision,
+  silhouette) are kept instead of being reverted at once.
+- When another addon insists on its own value, MCD gives way and says so once.
+  The two used to overwrite each other on every frame.
+- Using the gamepad interface no longer switches off Reduce Unexpected Movement.
+- No camera jump when a loading screen ends just as a return delay runs out.
 - Settings menu: categories are headings now, with their pages indented below.
   Pages are regrouped into Camera, Combat, Situations and Profiles & System.
 - Choose the language in the title bar, left of the close button.
