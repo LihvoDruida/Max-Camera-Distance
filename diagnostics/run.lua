@@ -1600,6 +1600,22 @@ CompatCase("Forever gamepad mode follows Enable Gamepad UI", function(fl, mode, 
     CheckClean(sim, label)
 end)
 
+CompatCase("controls of the game's Gamepad page are left to it", function(fl, mode, label)
+    if not Emu.FLAVORS[fl].forever then return end
+    local sim = NewSim(fl, { cvarDelivery = mode, cvars = { InputDeviceInterfaceStyle = "1", GamePadCameraYawSpeed = "2.5" } })
+    local pad = sim.ns.GamePad
+    for _, name in ipairs({ "GamePadCameraYawSpeed", "GamePadCameraPitchSpeed", "GamePadFaceMovementMaxAngle",
+        "GamePadFaceMovementMaxAngleCombat" }) do
+        Check(pad:IsExposedInGameUI(name) and not pad:CanManage(name), label .. ": " .. name .. " belongs to the game")
+    end
+    Check(pad:CanManage("GamePadCursorPushCamera"), label .. ": a CVar without a control stays manageable")
+    sim:Profile().gamePadManageCameraSpeed = true
+    sim:Slash("gamepad"); sim:Advance(1)
+    Check(sim:GetCVarNumber("GamePadCameraYawSpeed") == 2.5, label .. ": the player's speed is not overwritten",
+        tostring(sim:GetCVarNumber("GamePadCameraYawSpeed")))
+    CheckClean(sim, label)
+end)
+
 local function RunCompat()
     Suite("compat", "Сумісність із клієнтом і бібліотеками пакета (AceDB, Gamepad UI, професії, відлуння CVar)")
     for _, case in ipairs(compatCases) do

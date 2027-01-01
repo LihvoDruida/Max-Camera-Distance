@@ -249,15 +249,24 @@ end
 -- =====================================================================
 -- WHAT THE GAME ALREADY EXPOSES
 -- =====================================================================
--- Blizzard registers every CVar that appears in the Settings panel through
--- Settings.RegisterCVarSetting, keyed by the CVar name. So Settings.GetSetting
--- is an authoritative, self-updating answer to "does the game already have a
--- control for this?" - which is exactly the rule this addon follows: anything
--- the Gamepad (Alpha) panel owns is left alone and hidden here, and only the
--- CVars that exist in the API WITHOUT a control of their own are exposed.
+-- Settings.GetSetting tells whether the game already has a control for a CVar,
+-- which is exactly the rule this addon follows: anything the Gamepad (Alpha)
+-- panel owns is left alone and hidden here, and only the CVars that exist in
+-- the API WITHOUT a control of their own are exposed.
+--
+-- Ordinary settings are keyed by the CVar name. The Gamepad page registers its
+-- camera controls as PROXY settings under names of their own, so asking for the
+-- CVar alone said "not exposed" and the addon duplicated and overrode them.
 --
 -- It also means the addon corrects itself as the alpha evolves: the moment
 -- Blizzard adds a slider for one of these, the addon's duplicate disappears.
+local PROXY_SETTINGS = {
+    [CVAR.YAW_SPEED] = "PROXY_GAMEPAD_CAMERA_YAW_SPEED",
+    [CVAR.PITCH_SPEED] = "PROXY_GAMEPAD_CAMERA_PITCH_SPEED",
+    [CVAR.FACE_MAX_ANGLE] = "PROXY_GAMEPAD_FACE_MOVEMENT_MAX_ANGLE",
+    [CVAR.FACE_MAX_ANGLE_COMBAT] = "PROXY_GAMEPAD_FACE_MOVEMENT_MAX_ANGLE_COMBAT",
+    [CVAR.TURN_WITH_CAMERA] = "PROXY_GAMEPAD_TURN_WITH_CAMERA",
+}
 local exposureCache = {}
 
 function GamePad:IsExposedInGameUI(cvarName)
@@ -277,6 +286,10 @@ function GamePad:IsExposedInGameUI(cvarName)
 
     local ok, setting = pcall(Settings.GetSetting, cvarName)
     local exposed = ok and setting ~= nil
+    if not exposed and PROXY_SETTINGS[cvarName] then
+        ok, setting = pcall(Settings.GetSetting, PROXY_SETTINGS[cvarName])
+        exposed = ok and setting ~= nil
+    end
 
     -- Only cache a positive result. A negative one may simply mean Blizzard's
     -- settings tables have not been built yet this session.
