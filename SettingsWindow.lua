@@ -475,21 +475,29 @@ function UI:ShowChoices(row, anchor)
     end)
     for _, key in ipairs(remainder) do keys[#keys + 1] = key end
     local selected = self:Evaluate(row.option, "get", row.info, nil)
+    local y, selectedY = 0, 0
     for i, key in ipairs(keys) do
         local selectedKey = key
         local b = popup.buttons[i]
         if not b then b = button(popup.child, "", 230, 29); popup.buttons[i] = b end
-        b:ClearAllPoints(); b:SetPoint("TOPLEFT", 0, -(i - 1) * 31)
+        b:ClearAllPoints(); b:SetPoint("TOPLEFT", 0, -y)
         b.choiceKey = selectedKey
         b.text:SetText(values[selectedKey]); b.text:SetJustifyH("LEFT")
         local current = selectedKey == selected
+        if current then selectedY = y end
+        self.measure:SetWidth(208)
+        self.measure:SetText(values[selectedKey])
+        local height = max(29, self.measure:GetStringHeight() + 10)
+        b:SetHeight(height)
+        y = y + height + 2
         b.text:SetTextColor(unpack(current and ACCENT or TEXT))
         b:SetBackdropBorderColor(unpack(current and ACCENT or T.line))
         b:SetScript("OnClick", function() self:CloseChoices(); self:Apply(row, selectedKey) end)
         b:Show()
     end
     for i = #keys + 1, #popup.buttons do popup.buttons[i]:Hide() end
-    popup.child:SetHeight(max(1, #keys * 31)); popup.scroll:SetVerticalScroll(0)
+    popup.child:SetHeight(max(1, y))
+    popup.scroll:SetVerticalScroll(min(selectedY, max(0, y - popup.scroll:GetHeight())))
     popup:Show()
     for _, b in ipairs(popup.buttons) do if b:IsShown() then self:ClipControl(b, popup.scroll, true) end end
 end
