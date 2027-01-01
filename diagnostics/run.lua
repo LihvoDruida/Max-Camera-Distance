@@ -1674,6 +1674,19 @@ CompatCase("AFK mode never interrupts crafting", function(fl, mode, label)
     end
 end)
 
+CompatCase("wheel during a return delay a peek interrupted", function(fl, mode, label)
+    local sim = NewSim(fl, { cvarDelivery = mode, restricted = Emu.FLAVORS[fl].modern })
+    sim:SetOption("autoCombatZoom", true); sim:SetOption("combatMinZoom", 15)
+    sim:SetOption("ctxSlider_world", 30); sim:SetOption("ctxDelay_world", 5); sim:Advance(3)
+    sim:EnterCombat(); sim:Advance(3); sim:LeaveCombat(); sim:Advance(0.5)
+    sim:Slash("peek down"); sim:Advance(1); sim:Slash("peek up"); sim:Advance(1)
+    sim:Wheel(-5); sim:Advance(1)
+    local chosen = sim:Zoom()
+    sim:Advance(8)
+    Check(near(sim:Zoom(), chosen, 0.3), label .. ": the player's zoom stays", ("%.1f -> %.1f"):format(chosen, sim:Zoom()))
+    SettledInvariants(sim, label)
+end)
+
 local function RunCompat()
     Suite("compat", "Сумісність із клієнтом і бібліотеками пакета (AceDB, Gamepad UI, професії, відлуння CVar)")
     for _, case in ipairs(compatCases) do

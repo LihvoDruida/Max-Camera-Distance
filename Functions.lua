@@ -4702,6 +4702,7 @@ function Functions:EndPeek()
     ApplyZoomTransition(math.min(restoreYards, capYards), db.zoomTransitionTime or 0.5, capYards)
     if remaining then
         local myToken = stateToken
+        local resumedAt = GetTime()
         pendingReturnInfo = pending
         if CameraStateController then CameraStateController:SetPendingReturn(pending) end
         C_Timer.After(remaining, function()
@@ -4717,6 +4718,15 @@ function Functions:EndPeek()
             end
             stateToken = stateToken + 1
             CancelTransition()
+            -- Same rule as an uninterrupted return: a wheel notch during the
+            -- wait means the player took the camera.
+            if live.respectManualStateZoom ~= false and not Functions:SmartZoomOwnsCap(live)
+                and (Functions._lastPlayerZoomAt or 0) > resumedAt then
+                lastAutoAppliedZoomYards = nil
+                ApplyZoomCap(math.max(Functions:GetSmartZoomCapYards(live, liveTarget), Functions:ReadCameraZoom() or 0))
+                NotifyConfigChanged()
+                return
+            end
             ApplyZoomTransition(pending.destination, live.zoomTransitionTime or 0.5,
                 Functions:GetSmartZoomCapYards(live, liveTarget))
         end)
