@@ -21,5 +21,6 @@
     <Script file="Config.lua"/>
     <Script file="SettingsWindow.lua"/>
     <Script file="SettingsIntegration.lua"/>
+    <Script file="CameraModes.lua"/>
     <Script file="Core.lua"/>
 </Ui>
