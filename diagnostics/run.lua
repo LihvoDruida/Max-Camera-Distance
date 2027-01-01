@@ -1640,6 +1640,20 @@ CompatCase("relaxed gamepad face movement is undone", function(fl, mode, label)
     CheckClean(sim, label)
 end)
 
+CompatCase("resetting a page releases the client settings it managed", function(fl, mode, label)
+    if not Emu.FLAVORS[fl].forever then return end
+    local sim = NewSim(fl, { cvarDelivery = mode, cvars = { InputDeviceInterfaceStyle = "1" } })
+    sim:SetOption("gamePadAdvancedOverride", true); sim:SetOption("gamePadTankTurnSpeed", 90)
+    sim:SetOption("foreverGroundEffectsOverride", true); sim:SetOption("groundEffectDensity", 200); sim:Advance(1)
+    Check(sim:GetCVarNumber("GamePadTankTurnSpeed") == 90 and sim:GetCVarNumber("groundEffectDensity") == 200, label .. ": managed")
+    sim.ns.Config:ResetPage("gamePadSettings"); sim.ns.Config:ResetPage("foreverGraphics"); sim:Advance(1)
+    Check(sim:GetCVarNumber("GamePadTankTurnSpeed") == 0, label .. ": gamepad CVar back at its default",
+        tostring(sim:GetCVarNumber("GamePadTankTurnSpeed")))
+    Check(sim:GetCVarNumber("groundEffectDensity") == 16, label .. ": ground effects back at their default",
+        tostring(sim:GetCVarNumber("groundEffectDensity")))
+    CheckClean(sim, label)
+end)
+
 local function RunCompat()
     Suite("compat", "Сумісність із клієнтом і бібліотеками пакета (AceDB, Gamepad UI, професії, відлуння CVar)")
     for _, case in ipairs(compatCases) do
