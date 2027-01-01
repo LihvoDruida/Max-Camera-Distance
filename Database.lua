@@ -904,6 +904,25 @@ function Database:MigrateDynamicCVarDefaults()
     end
 end
 
+-- A character's first profile starts from the player's game settings. It used
+-- to start from the client defaults, and those were written over whatever the
+-- player had already chosen in the game: mouse look speed, the motion sickness
+-- option, the silhouette... on first install and again on every new character.
+-- Runs at PLAYER_LOGIN, when the CVars are loaded and nothing was written yet.
+function Database:AdoptClientSettings()
+    if not self.isNewProfile or not (self.db and self.db.profile) then return false end
+    self.isNewProfile = nil
+    for _, entry in ipairs(RESCUED_CVAR_KEYS) do
+        -- Sharpening is not managed unless the player asks for it.
+        local live = entry.key ~= "resampleAlwaysSharpen" and SafeGetCVar(entry.cvar) or nil
+        if live ~= nil then
+            if entry.isBoolean then self.db.profile[entry.key] = (live == 1)
+            else self.db.profile[entry.key] = Clamp(live, entry.min, entry.max) end
+        end
+    end
+    return true
+end
+
 local function CreateFallbackDB(defaultsWrapper)
     local rawDb = _G.MaxCameraDistanceDB
     if type(rawDb) ~= "table" then
@@ -978,6 +997,13 @@ function Database:InitDB()
     -- a key that legitimately holds the default value).
     self:MigrateDynamicCVarDefaults()
     self:MigrateActivityKeys()
+
+    local rawDb, characterKey = _G.MaxCameraDistanceDB, GetCurrentCharacterKey()
+    local profiles = type(rawDb) == "table" and rawDb.profiles or nil
+    local profileKey = type(rawDb) == "table" and type(rawDb.profileKeys) == "table" and rawDb.profileKeys[characterKey]
+    if characterKey and not (type(profiles) == "table" and profiles[profileKey or characterKey]) then
+        self.isNewProfile = true
+    end
 
     ResolveAceDB()
 

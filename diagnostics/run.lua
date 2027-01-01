@@ -1535,6 +1535,22 @@ CompatCase("profiles of older versions migrate under AceDB", function(fl, mode, 
     end
 end)
 
+CompatCase("a new character keeps the player's game settings", function(fl, mode, label)
+    local mine = { cameraYawMoveSpeed = 230, cameraPitchMoveSpeed = 115, CameraReduceUnexpectedMovement = 1,
+        occludedSilhouettePlayer = 1, cameraIndirectOffset = 3 }
+    for _, ace in ipairs({ true, false }) do
+        local sim = NewSim(fl, { cvarDelivery = mode, aceDB = ace, cvars = mine })
+        for name, value in pairs(mine) do
+            Check(near(sim:GetCVarNumber(name), value, 0.01), ("%s: first install leaves %s alone"):format(label, name),
+                tostring(sim:GetCVarNumber(name)))
+        end
+        -- From then on the profile decides, e.g. after Config.wtf was lost.
+        local sim2 = NewSim(fl, { cvarDelivery = mode, aceDB = ace, savedVariables = sim:Logout() })
+        Check(near(sim2:GetCVarNumber("cameraYawMoveSpeed"), 230, 0.01), label .. ": the adopted value is saved")
+        CheckClean(sim, label); CheckClean(sim2, label)
+    end
+end)
+
 CompatCase("settings round trip with AceDB", function(fl, mode, label)
     local sim = NewSim(fl, { cvarDelivery = mode, aceDB = true })
     Check(not sim.ns.Database.usingFallbackDB, label .. ": AceDB in use")
