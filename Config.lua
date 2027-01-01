@@ -586,7 +586,7 @@ local function BuildCameraSummaryText(snapshot)
     local place = snapshot.inInstance and ContextText(snapshot.rawContext)
         or (L["SUMMARY_WORLD"] or "Open world")
 
-    local parts = { membership .. " · " .. place .. "." }
+    local parts = { membership .. " - " .. place .. "." }
     local function add(text, off)
         if off then text = text .. " " .. (L["SUMMARY_TRIGGER_OFF"] or "(trigger off)") end
         parts[#parts + 1] = text .. "."
@@ -878,6 +878,12 @@ DistanceKeyText = function(distanceKey)
     if distanceKey == "maxZoomFactor" then return L["MAX_ZOOM_FACTOR"] or "Max Zoom" end
     if distanceKey == "minZoomFactor" then return L["MIN_COMBAT_ZOOM_FACTOR"] or "Normal Distance" end
     if distanceKey == "mountZoomFactor" then return L["MOUNT_ZOOM_FACTOR"] or "Mount Distance" end
+    local placeKey = ({
+        indoorZoomFactor = "INDOOR_ZOOM_FACTOR", cityZoomFactor = "CITY_ZOOM_FACTOR", houseZoomFactor = "HOUSE_ZOOM_FACTOR",
+        interactionZoomFactor = "INTERACTION_ZOOM_FACTOR", teleportZoomFactor = "TELEPORT_ZOOM_FACTOR",
+        fishingZoomFactor = "FISHING_ZOOM_FACTOR", swimZoomFactor = "SWIM_ZOOM_FACTOR", afkZoomDistance = "AFK_ZOOM_DISTANCE_NAME",
+    })[distanceKey]
+    if placeKey then return L[placeKey] end
     if Contexts and Contexts.DEFINITIONS then
         for id, def in pairs(Contexts.DEFINITIONS) do
             if def.distanceKey == distanceKey then
