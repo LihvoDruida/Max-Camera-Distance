@@ -4221,7 +4221,14 @@ function Functions:ResumeCamera(owner)
         end
         self:RequestShoulderRefresh()
         self:UpdateActionCam()
-        self:RefreshAfkMode()
+        -- With a zero AFK delay, entering now would snapshot the last
+        -- cinematic frame before LibCamera has even started the return.
+        if IsPlayerAFKSafe() and db.afkMode then
+            local delay = math.max(0, (self._autoMoveEndsAt or 0) - GetTime())
+            C_Timer.After(delay, function()
+                if not self:IsGameCameraActive() then self:RefreshAfkMode() end
+            end)
+        end
         self:ScheduleStabilizedUpdate({ 0.45, 0.85 }, false, "camera_return")
     end)
 end

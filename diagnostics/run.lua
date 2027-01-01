@@ -903,6 +903,30 @@ local function RunCameraModes()
             s:Fire("CINEMATIC_START")
             s.camera.zoom = 4
             resumed("lost cinematic stop")
+            s:SetOption("ctxDelay_world", 2)
+            s:EnterCombat(); s:Advance(3); s:LeaveCombat(); s:Advance(0.2)
+            s:Fire("CINEMATIC_START"); s.camera.zoom = 1
+            s:Advance(0.4); s:Fire("CINEMATIC_STOP")
+            resumed("pending wheel destination")
+            s:Profile().afkDelay = 0
+            s:SetOption("enableAFK", true)
+            s:SetAFK(true); s:Advance(2)
+            Check(F:IsAfkModeActive(), label .. "AFK entered")
+            s:Fire("CINEMATIC_START"); s.camera.zoom = 2
+            s:Advance(0.5)
+            Check(not F:IsAfkModeActive(), label .. "AFK interrupted")
+            s:Fire("CINEMATIC_STOP"); s:Advance(2)
+            Check(F:IsAfkModeActive(), label .. "AFK resumed")
+            s:SetAFK(false)
+            resumed("AFK across cinematic")
+            s:SetOption("autoCombatZoom", false)
+            s:SetOption("autoMountZoom", false)
+            s:Advance(2)
+            s.camera.zoom, want = 0, 0
+            F:BeginPeek(); s:Advance(1)
+            s:Fire("CINEMATIC_START"); s.camera.zoom = 4
+            F:EndPeek(); s:Fire("CINEMATIC_STOP")
+            resumed("manual first person before peek")
             SettledInvariants(s, label, { maxZoomFactor = s.maxYards })
         end
     end
