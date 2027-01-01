@@ -51,7 +51,7 @@ L["DISABLED"] = "|cffff0000已禁用|r"
 -- 智能缩放（战斗 & 坐骑）
 -- ============================================================================
 L["COMBAT_SETTINGS"] = "智能缩放系统"
-L["COMBAT_SETTINGS_WARNING"] = "|cffffd100系统逻辑：|r 根据你的状态自动调整镜头距离。\n\n|cffffd100优先级：|r |cffff5555战斗|r  >  |cff66ccff坐骑|r  >  |cffffffff常规|r"
+L["COMBAT_SETTINGS_WARNING"] = "|cffffd100系统逻辑：|r 根据你的状态自动调整镜头距离。\n\n|cffffd100优先级：|r |cffff5555战斗|r  >  传送  >  NPC 窗口  >  游泳  >  |cff66ccff坐骑|r  >  钓鱼  >  地点  >  |cffffffff常规|r"
 -- 战斗
 L["AUTO_ZOOM_COMBAT"] = "启用战斗智能缩放"
 L["AUTO_ZOOM_COMBAT_DESC"] = "进入战斗时自动缩放到设定距离。|cffff5555最高优先级。|r"
@@ -649,6 +649,7 @@ L["UI_RETURN_DELAY"] = "恢复延迟（秒）"
 L["UI_FOREVER_GRAPHICS"] = "Forever 图形"
 
 L["UI_YARDS"] = "码"
+L["UI_YARDS_SHORT"] = "码"
 L["CONTEXT_SCENARIO_CLASSIC"] = "场景战役"
 
 -- /mcd perf

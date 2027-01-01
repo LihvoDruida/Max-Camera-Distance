@@ -1330,7 +1330,7 @@ function Config:SetupOptions()
                         type = "range",
                         name = L["YAW_MOVE_SPEED"],
                         desc = L["YAW_MOVE_SPEED_DESC"],
-                        min = 1,
+                        min = 10, -- 1 put every step one off: 181 instead of 180
                         max = 360,
                         step = 10,
                         get = function() return GetOption("cameraYawMoveSpeed") end,
@@ -1342,7 +1342,7 @@ function Config:SetupOptions()
                         type = "range",
                         name = L["PITCH_MOVE_SPEED"],
                         desc = L["PITCH_MOVE_SPEED_DESC"],
-                        min = 1,
+                        min = 10,
                         max = 360,
                         step = 10,
                         get = function() return GetOption("cameraPitchMoveSpeed") end,

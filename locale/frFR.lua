@@ -24,7 +24,7 @@ L["PITCH_MOVE_SPEED_DESC"] = "Règle la vitesse du mouvement vertical de la cam�
 
 -- *** Combat Settings ***
 L["COMBAT_SETTINGS"] = "Zoom de combat intelligent"
-L["COMBAT_SETTINGS_WARNING"] = "|cffffd100Logique du système :|r la distance de la caméra s\'ajuste automatiquement selon votre état.\n\n|cffffd100Priorité :|r |cffff5555Combat|r  >  |cff66ccffMonture|r  >  |cffffffffNormal|r"
+L["COMBAT_SETTINGS_WARNING"] = "|cffffd100Logique du système :|r la distance de la caméra s\'ajuste automatiquement selon votre état.\n\n|cffffd100Priorité :|r |cffff5555Combat|r  >  Téléportation  >  Fenêtre PNJ  >  Nage  >  |cff66ccffMonture|r  >  Pêche  >  Lieu  >  |cffffffffNormal|r"
 L["AUTO_ZOOM_COMBAT"] = "Activer le zoom de combat intelligent"
 L["AUTO_ZOOM_COMBAT_DESC"] = "Éloigne automatiquement la caméra jusqu'à la distance configurée à l'entrée en combat. |cffff5555Priorité la plus élevée.|r"
 L["MAX_COMBAT_ZOOM_FACTOR"] = "Distance en combat"
@@ -575,6 +575,7 @@ L["UI_RETURN_DELAY"] = "Délai de retour (secondes)"
 L["UI_FOREVER_GRAPHICS"] = "Graphismes Forever"
 
 L["UI_YARDS"] = "yards"
+L["UI_YARDS_SHORT"] = "yd"
 L["CONTEXT_SCENARIO_CLASSIC"] = "Scénarios"
 L["UI_OVERVIEW"] = "Vue générale"
 L["UI_OVERVIEW_DESC"] = "Les réglages de caméra les plus courants au même endroit. Les autres options restent accessibles dans les catégories à gauche. Les modifications sont immédiates."

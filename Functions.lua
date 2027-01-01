@@ -862,15 +862,15 @@ function Functions:GetPresetChoices(distanceKey)
         if presetId == "manual" then
             label = L["PRESET_MANUAL"] or "Manual"
         elseif presetId == "client_default" then
-            label = string.format("%s (%.1f yd)", L["PRESET_CLIENT_DEFAULT"] or "Game Default", yards or 0)
+            label = string.format("%s (%.1f %s)", L["PRESET_CLIENT_DEFAULT"] or "Game Default", yards or 0, L["UI_YARDS_SHORT"])
         elseif presetId == "close" then
-            label = string.format("%s (%.1f yd)", L["PRESET_CLOSE"] or "Close", yards or 0)
+            label = string.format("%s (%.1f %s)", L["PRESET_CLOSE"] or "Close", yards or 0, L["UI_YARDS_SHORT"])
         elseif presetId == "balanced" then
-            label = string.format("%s (%.1f yd)", L["PRESET_BALANCED"] or "Balanced", yards or 0)
+            label = string.format("%s (%.1f %s)", L["PRESET_BALANCED"] or "Balanced", yards or 0, L["UI_YARDS_SHORT"])
         elseif presetId == "far" then
-            label = string.format("%s (%.1f yd)", L["PRESET_FAR"] or "Far", yards or 0)
+            label = string.format("%s (%.1f %s)", L["PRESET_FAR"] or "Far", yards or 0, L["UI_YARDS_SHORT"])
         elseif presetId == "max" then
-            label = string.format("%s (%.1f yd)", L["PRESET_MAX"] or "Maximum", yards or 0)
+            label = string.format("%s (%.1f %s)", L["PRESET_MAX"] or "Maximum", yards or 0, L["UI_YARDS_SHORT"])
         end
         choices[presetId] = label or presetId
     end
@@ -4988,7 +4988,7 @@ function Functions:RunPresetCommand(arg)
     local choices = self:GetPresetChoices(distanceKey)
     local label = choices[presetId] or presetId
     if presetId == "manual" then
-        label = string.format("%s (%.1f yd)", label, tonumber(yards) or 0)
+        label = string.format("%s (%.1f %s)", label, tonumber(yards) or 0, L["UI_YARDS_SHORT"])
     end
     self:SendMessage(string.format(L["MSG_PRESET_CHANGED"] or "%s preset: %s", self:GetPresetSituationLabel(distanceKey), label))
     return presetId

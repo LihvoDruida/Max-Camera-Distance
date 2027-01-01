@@ -24,7 +24,7 @@ L["PITCH_MOVE_SPEED_DESC"] = "Passt die Geschwindigkeit der vertikalen Kamerabew
 
 -- *** Combat Settings ***
 L["COMBAT_SETTINGS"] = "Intelligenter Kampf-Zoom"
-L["COMBAT_SETTINGS_WARNING"] = "|cffffd100Systemlogik:|r Die Kameradistanz wird automatisch an deinen Zustand angepasst.\n\n|cffffd100Priorität:|r |cffff5555Kampf|r  >  |cff66ccffReittier|r  >  |cffffffffNormalzustand|r"
+L["COMBAT_SETTINGS_WARNING"] = "|cffffd100Systemlogik:|r Die Kameradistanz wird automatisch an deinen Zustand angepasst.\n\n|cffffd100Priorität:|r |cffff5555Kampf|r  >  Teleport  >  NPC-Fenster  >  Schwimmen  >  |cff66ccffReittier|r  >  Angeln  >  Ort  >  |cffffffffNormal|r"
 L["AUTO_ZOOM_COMBAT"] = "Intelligenten Kampf-Zoom aktivieren"
 L["AUTO_ZOOM_COMBAT_DESC"] = "Zoomt beim Kampfbeginn automatisch auf die konfigurierte Distanz heraus. |cffff5555Höchste Priorität.|r"
 L["MAX_COMBAT_ZOOM_FACTOR"] = "Distanz im Kampf"
@@ -575,6 +575,7 @@ L["UI_RETURN_DELAY"] = "Rückkehrverzögerung (Sekunden)"
 L["UI_FOREVER_GRAPHICS"] = "Forever-Grafik"
 
 L["UI_YARDS"] = "Yards"
+L["UI_YARDS_SHORT"] = "Yd"
 L["CONTEXT_SCENARIO_CLASSIC"] = "Szenarien"
 L["UI_OVERVIEW"] = "Übersicht"
 L["UI_OVERVIEW_DESC"] = "Die wichtigsten Kameraeinstellungen auf einen Blick. Weitere Optionen findest du links in den Kategorien. Änderungen werden sofort übernommen."

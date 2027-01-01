@@ -51,7 +51,7 @@ L["DISABLED"] = "|cffff0000Disabled|r"
 -- Smart Zoom (Combat & Mount)
 -- ============================================================================
 L["COMBAT_SETTINGS"] = "Combat Camera"
-L["COMBAT_SETTINGS_WARNING"] = "|cffffd100System Logic:|r Camera distance adjusts automatically based on your state.\n\n|cffffd100Priority:|r |cffff5555Combat|r  >  |cff66ccffMount|r  >  |cffffffffNormal|r"
+L["COMBAT_SETTINGS_WARNING"] = "|cffffd100System Logic:|r Camera distance adjusts automatically based on your state.\n\n|cffffd100Priority:|r |cffff5555Combat|r  >  Teleport  >  NPC Window  >  Swimming  >  |cff66ccffMount|r  >  Fishing  >  Place  >  |cffffffffNormal|r"
 -- Combat
 L["AUTO_ZOOM_COMBAT"] = "Enable Smart Combat Zoom"
 L["AUTO_ZOOM_COMBAT_DESC"] = "Automatically zooms out to the configured distance when entering combat. |cffff5555Highest priority.|r"
@@ -693,6 +693,7 @@ L["UI_RETURN_DELAY"] = "Return delay (seconds)"
 L["UI_FOREVER_GRAPHICS"] = "Forever graphics"
 
 L["UI_YARDS"] = "yards"
+L["UI_YARDS_SHORT"] = "yd"
 L["CONTEXT_SCENARIO_CLASSIC"] = "Scenarios"
 
 -- /mcd perf
