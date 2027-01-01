@@ -20,13 +20,11 @@ local SECTION_GAP = 12
 -- Keep the landing page deliberately short; every entry reuses the original
 -- option get/set/availability handlers and profile storage.
 local OVERVIEW_SECTIONS = {
-    { "generalSettings", { "manualMaxPreset", "maxZoomFactor" } },
-    { "zoomSettings", { "reactiveZoom" } },
-    { "smartSettings", { "autoCombatZoom", "zoomTransition" } },
-    { "mountSettings", { "autoMountZoom" } },
-    { "afkSettings", { "enableAFK" } },
-    { "reloadGroup", { "quickStartHealer", "quickStartMelee", "quickStartGatherer", "quickStartMinimal",
-        "minimapButton", "languageOverride" } },
+    { title = "UI_CAT_CAMERA", page = "generalSettings",
+        { "generalSettings", "manualMaxPreset" }, { "generalSettings", "maxZoomFactor" } },
+    { title = "UI_CAT_AUTOMATION",
+        { "zoomSettings", "reactiveZoom" }, { "smartSettings", "autoCombatZoom" },
+        { "mountSettings", "autoMountZoom" }, { "afkSettings", "enableAFK" } },
 }
 
 -- Widget methods were added in different patches. Use the older equivalents
@@ -163,35 +161,25 @@ function UI:CollectRows(pageKey, query)
     query = fold(query)
     local searching = query ~= ""
     if pageKey == "overview" and not searching then
-        rows[#rows + 1] = { option = { type = "description" }, name = L.UI_OVERVIEW_DESC .. " " .. L.UI_WHEEL_HINT, info = {} }
-        if ns.Config and ns.Config.BuildCameraSummaryText then
-            local function summary() return ns.Config:BuildCameraSummaryText() end
-            rows[#rows + 1] = { option = { type = "description" }, name = summary(), info = {}, dynamicName = summary }
-        end
         for _, section in ipairs(OVERVIEW_SECTIONS) do
-            local group = root.args[section[1]]
-            if group and not self:Evaluate(group, "hidden", { section[1] }, false) then
-                local sectionRows = {}
-                for _, key in ipairs(section[2]) do
-                    local option = group.args and group.args[key]
-                    local info = { section[1], key }
-                    if option and not self:Evaluate(option, "hidden", info, false) then
-                        sectionRows[#sectionRows + 1] = {
-                            option = option, info = info,
-                            name = self:Evaluate(option, "name", info, ""),
-                            desc = self:Evaluate(option, "desc", info, ""),
-                            disabled = self:Evaluate(group, "disabled", { section[1] }, false)
-                                or self:Evaluate(option, "disabled", info, false),
-                            trail = (section[1] == "reloadGroup") and L.UI_QUICK_ACTIONS
-                                or self:Evaluate(group, "name", { section[1] }, ""),
-                        }
+            local start = #rows
+            for _, entry in ipairs(section) do
+                local page, key = entry[1], entry[2]
+                local group, info = root.args[page], { page, key }
+                local option = group and group.args and group.args[key]
+                if option and not self:Evaluate(group, "hidden", { page }, false)
+                    and not self:Evaluate(option, "hidden", info, false) then
+                    if #rows == start then
+                        rows[#rows + 1] = { option = { type = "header", mcdPage = section.page },
+                            info = {}, name = L[section.title] }
                     end
-                end
-                if #sectionRows > 0 then
-                    rows[#rows + 1] = { option = { type = "header", mcdPage = section[1] ~= "reloadGroup" and section[1] or nil },
-                        info = { section[1] }, name = (section[1] == "reloadGroup") and L.UI_QUICK_ACTIONS
-                            or self:Evaluate(group, "name", { section[1] }, "") }
-                    for _, row in ipairs(sectionRows) do rows[#rows + 1] = row end
+                    rows[#rows + 1] = {
+                        option = option, info = info, name = self:Evaluate(option, "name", info, ""),
+                        desc = self:Evaluate(option, "desc", info, ""),
+                        disabled = self:Evaluate(group, "disabled", { page }, false)
+                            or self:Evaluate(option, "disabled", info, false),
+                        trail = self:Evaluate(group, "name", { page }, ""),
+                    }
                 end
             end
         end
@@ -247,7 +235,10 @@ function UI:CollectRows(pageKey, query)
                 rows[#rows + 1] = { option = { type = "description", mcdNotice = true }, info = { pageKey },
                     name = "|cffe0a050" .. L.UI_FEATURE_OFF .. "|r", desc = "" }
             end
+            local first = #rows + 1
             walk(group, { pageKey }, self:Evaluate(group, "disabled", { pageKey }, false), group.name)
+            if rows[first] and rows[first].option.type == "header"
+                and clean(rows[first].name) == clean(group.name) then table.remove(rows, first) end
         end
     end
     return rows
@@ -776,9 +767,10 @@ function UI:Rebuild(resetScroll)
         b.text:SetText(page.name); b.text:SetJustifyH("LEFT")
         -- Long translated names wrap instead of overflowing the button.
         self.navMeasure:SetText(page.name)
-        local height = max(30, self.navMeasure:GetStringHeight() + 12)
+        local height = max(26, self.navMeasure:GetStringHeight() + 10)
+        b.pageKey, b.navY = page.key, navY
         b:ClearAllPoints(); b:SetPoint("TOPLEFT", 0, -navY); b:SetHeight(height)
-        navY = navY + height + 3
+        navY = navY + height + 1
         if not b.selectedMarker then
             b.selectedMarker = b:CreateTexture(nil, "ARTWORK")
             b.selectedMarker:SetPoint("TOPLEFT", 3, -4)
@@ -807,6 +799,7 @@ function UI:Rebuild(resetScroll)
         if b:IsShown() then self:ClipControl(b, self.nav, true) end
     end
     local query = self.search:GetText()
+    if resetScroll then self:ShowDetails(nil) end
     self.rows = self:CollectRows(self.pageKey, query)
     local y = 0
     for index, row in ipairs(self.rows) do
@@ -828,12 +821,13 @@ function UI:Rebuild(resetScroll)
         for _, page in ipairs(self.pages) do if page.key == self.pageKey then title = page.name end end
     end
     self.pageTitle:SetText(title)
+    self.pageTitle:SetWidth(query == "" and 500 or 330)
     local count = 0
     for _, row in ipairs(self.rows) do
         if row.option.type ~= "header" and row.option.type ~= "description" then count = count + 1 end
     end
     self.resultCount:SetText(string.format(L.UI_RESULT_COUNT, count))
-    shown(self.resultCount, query ~= "" or self.pageKey == "overview")
+    shown(self.resultCount, query ~= "")
     shown(self.empty, #self.rows == 0)
     self.dirty = false
     self:RenderVisible()
@@ -841,6 +835,18 @@ end
 
 function UI:SelectPage(key)
     self.pageKey = key
+    -- A search or a previous visit can leave the new selection off screen.
+    for _, b in ipairs(self.navButtons or {}) do
+        if b.pageKey == key then
+            local top = self.nav:GetVerticalScroll()
+            local bottom = b.navY + b:GetHeight()
+            if b.navY < top then self.nav:SetVerticalScroll(b.navY)
+            elseif bottom > top + self.nav:GetHeight() then
+                self.nav:SetVerticalScroll(bottom - self.nav:GetHeight())
+            end
+            break
+        end
+    end
     if self.search then
         if self.search:GetText() ~= "" then self.search:SetText("") end
         self.searchDelay = nil

@@ -158,12 +158,19 @@ function Layout:Apply(options)
     end
     root.reloadGroup.args.languageOverride.sorting = ns.Locale.order
 
+    -- Keep categories contiguous. The former inline utility group was
+    -- reachable only via search or a long scroll on the overview.
+    root.actionCamSettings.order, root.gamePadSettings.order = 3.1, 3.2
+    root.reloadGroup.inline = false
+    root.reloadGroup.order = 10
+    root.reloadGroup.name = L:Get("UI_QUICK_ACTIONS")
+
     -- Navigation categories, in page order.
     for _, entry in ipairs({
         { "UI_CAT_CAMERA", { "generalSettings", "zoomSettings", "actionCamSettings", "gamePadSettings" } },
         { "UI_CAT_AUTOMATION", { "smartSettings", "activitySettings", "pvpActivitySettings", "mountSettings", "indoorSettings", "castSettings", "afkSettings" } },
         { "UI_CAT_WORLD", { "advancedSettings", "foreverGraphics" } },
-        { "UI_CAT_SYSTEM", { "debugSettings", "profiles" } },
+        { "UI_CAT_SYSTEM", { "reloadGroup", "debugSettings", "profiles" } },
     }) do
         for _, key in ipairs(entry[2]) do
             if root[key] then root[key].mcdCategory = L:Get(entry[1]) end
