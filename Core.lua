@@ -697,6 +697,10 @@ eventHandlers.PLAYER_CONTROL_LOST = OnControlChanged
 local function CheckCameraMode(event)
     ns.CameraModes:Refresh(event)
 end
+eventHandlers.CINEMATIC_START = CheckCameraMode
+eventHandlers.CINEMATIC_STOP = CheckCameraMode
+eventHandlers.PLAY_MOVIE = CheckCameraMode
+eventHandlers.STOP_MOVIE = CheckCameraMode
 eventHandlers.UPDATE_VEHICLE_ACTIONBAR = CheckCameraMode
 eventHandlers.UPDATE_OVERRIDE_ACTIONBAR = CheckCameraMode
 eventHandlers.UPDATE_POSSESS_BAR = CheckCameraMode

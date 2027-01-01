@@ -5107,6 +5107,9 @@ function Functions:PrintRuntimeStatus()
             .. " support=" .. support.status .. " product=" .. tostring(support.product or "unlisted")
             .. " snapshotBuild=" .. tostring(support.observedBuild or "unknown"))
     end
+    self:SendMessage(" - game camera: " .. tostring(ns.CameraModes.reason
+        or (self._barber and "barbershop") or (self._cameraReturn and "restoring")
+        or (self:IsHouseEditorActive() and "house_editor") or "inactive"))
     self:SendMessage(" - zoom: " .. tostring(self:ReadCameraZoom() or "unknown"))
     local softTarget = self:GetSoftTargetIconsState()
     if softTarget.supported then
