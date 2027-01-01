@@ -1654,6 +1654,26 @@ CompatCase("resetting a page releases the client settings it managed", function(
     CheckClean(sim, label)
 end)
 
+CompatCase("AFK mode never interrupts crafting", function(fl, mode, label)
+    for _, window in ipairs(Emu.FLAVORS[fl].modern and { "ProfessionsFrame" } or { "TradeSkillFrame", "CraftFrame" }) do
+        local sim = NewSim(fl, { cvarDelivery = mode })
+        sim:SetOption("enableAFK", true); sim:SetOption("afkDelay", 1)
+        sim:OpenProfession(window, 20); sim:SetAFK(true); sim:Advance(4)
+        Check(sim.world.crafting == 20 and not sim.ns.Functions:IsAfkModeActive(), label .. ": " .. window .. " keeps its queue",
+            tostring(sim.world.crafting))
+        if sim.modern then
+            -- The queue goes on with the window closed.
+            sim.env[window]._shown = false; sim:Fire("PLAYER_FLAGS_CHANGED", "player"); sim:Advance(4)
+            Check(not sim.ns.Functions:IsAfkModeActive(), label .. ": queue without its window")
+        end
+        sim.world.crafting = 0
+        sim.env[window]:Hide(); sim:Fire("PLAYER_FLAGS_CHANGED", "player"); sim:Advance(4)
+        Check(sim.ns.Functions:IsAfkModeActive(), label .. ": AFK mode starts once crafting is over")
+        sim:SetAFK(false); sim:Advance(6)
+        SettledInvariants(sim, label)
+    end
+end)
+
 local function RunCompat()
     Suite("compat", "Сумісність із клієнтом і бібліотеками пакета (AceDB, Gamepad UI, професії, відлуння CVar)")
     for _, case in ipairs(compatCases) do
