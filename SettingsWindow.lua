@@ -323,10 +323,13 @@ function UI:ShowDetails(row)
     self.detailRow = row
     self.detailTitle:SetText(row and clean(row.name) or L.UI_HELP_TITLE)
     local text = row and row.desc or (L.UI_HELP_DESC .. "\n\n" .. L.UI_WHEEL_HINT)
+    if not row and self.pageKey == "overview" and self.search:GetText() == "" and self.summary then
+        text = self.summary .. "\n\n" .. text
+    end
     if row and row.disabled then text = text .. "\n\n" .. L.UI_DISABLED end
     if row and row.trail then text = text .. "\n\n" .. clean(row.trail) end
     self.detailText:SetText(text ~= "" and text or L.UI_HELP_DESC)
-    self.detailChild:SetHeight(max(200, self.detailText:GetStringHeight() + self.detailTitle:GetStringHeight() + 25))
+    self.detailChild:SetHeight(max(self.detailScroll:GetHeight(), self.detailText:GetStringHeight() + self.detailTitle:GetStringHeight() + 25))
     self.detailScroll:SetVerticalScroll(0)
 end
 
@@ -448,7 +451,11 @@ function UI:ShowChoices(row, anchor)
     popup:ClearAllPoints()
     -- Fixed in the inspector column: even a bottom-of-list control cannot put
     -- the choices below the screen, and the current control stays visible.
-    popup:SetPoint("TOPRIGHT", self.body, "TOPRIGHT", -16, -52)
+    if self.embeddedHost then
+        popup:SetPoint("TOPRIGHT", self.body, "TOPRIGHT", -16, -52)
+    else
+        popup:SetPoint("TOP", self.inspector, "TOP", 0, -8)
+    end
     local values = self:Evaluate(row.option, "values", row.info, {})
     local keys, used, remainder = {}, {}, {}
     local sorting = self:Evaluate(row.option, "sorting", row.info, {})
@@ -463,6 +470,7 @@ function UI:ShowChoices(row, anchor)
         return x == y and tostring(a) < tostring(b) or x < y
     end)
     for _, key in ipairs(remainder) do keys[#keys + 1] = key end
+    local selected = self:Evaluate(row.option, "get", row.info, nil)
     for i, key in ipairs(keys) do
         local selectedKey = key
         local b = popup.buttons[i]
@@ -470,6 +478,9 @@ function UI:ShowChoices(row, anchor)
         b:ClearAllPoints(); b:SetPoint("TOPLEFT", 0, -(i - 1) * 31)
         b.choiceKey = selectedKey
         b.text:SetText(values[selectedKey]); b.text:SetJustifyH("LEFT")
+        local current = selectedKey == selected
+        b.text:SetTextColor(unpack(current and ACCENT or TEXT))
+        b:SetBackdropBorderColor(unpack(current and ACCENT or T.line))
         b:SetScript("OnClick", function() self:CloseChoices(); self:Apply(row, selectedKey) end)
         b:Show()
     end
@@ -833,6 +844,7 @@ function UI:Rebuild(resetScroll)
     for i = captionIndex + 1, #self.navCaptions do self.navCaptions[i]:Hide() end
     for i = #self.pages + 1, #self.navButtons do self.navButtons[i]:Hide() end
     self.navChild:SetHeight(max(1, navY))
+    self.nav:SetVerticalScroll(min(self.nav:GetVerticalScroll(), max(0, navY - self.nav:GetHeight())))
     for _, b in ipairs(self.navButtons) do
         if b:IsShown() then self:ClipControl(b, self.nav, true) end
     end
@@ -867,6 +879,7 @@ function UI:Rebuild(resetScroll)
     self.resultCount:SetText(string.format(L.UI_RESULT_COUNT, count))
     shown(self.resultCount, query ~= "")
     shown(self.empty, #self.rows == 0)
+    if not self.detailRow then self:ShowDetails(nil) end
     self.dirty = false
     self:RenderVisible()
 end
@@ -901,7 +914,24 @@ function UI:UpdateStatus()
     end
     local db = ns.Database.db
     local text = Compat.CLIENT_TAG .. "  •  " .. Compat.VERSION .. "  •  " .. tostring(Compat.INTERFACE)
-    if type(zoom) == "number" then text = text .. "  |  " .. L.UI_DISTANCE .. ": " .. string.format("%.1f / %g", zoom, Compat.MAX_CAMERA_YARDS) end
+    local valid = type(zoom) == "number" and zoom >= 0 and zoom < math.huge
+    local distance = valid and string.format("%.1f / %g", zoom, Compat.MAX_CAMERA_YARDS) or "—"
+    if self.embeddedHost then
+        text = text .. "  |  " .. L.UI_DISTANCE .. ": " .. distance
+    else
+        self.distanceValue:SetText(distance)
+        self.distanceFill:SetWidth(valid and max(1, min(230, 230 * zoom / Compat.MAX_CAMERA_YARDS)) or 1)
+        shown(self.distanceFill, valid and zoom > 0)
+    end
+    if self.pageKey == "overview" and self.search:GetText() == "" and not self.detailRow then
+        local summary = ns.Config:BuildCameraSummaryText()
+        if summary ~= self.summary then
+            self.summary = summary
+            local scroll = self.detailScroll:GetVerticalScroll()
+            self:ShowDetails(nil)
+            self.detailScroll:SetVerticalScroll(min(scroll, self.detailScroll:GetVerticalScrollRange()))
+        end
+    end
     self.status:SetText(text)
     self.profile:SetText(L.UI_CURRENT_PROFILE .. ": " .. db:GetCurrentProfile())
 end
@@ -911,7 +941,7 @@ function UI:FitScreen()
     local width, height = host:GetWidth(), host:GetHeight()
     if width <= 0 or height <= 0 then return end
     local margin = self.embeddedHost and 0 or 24
-    self.window:SetScale(max(0.1, min(1, (width - margin) / self.window:GetWidth(), (height - margin) / 670)))
+    self.window:SetScale(max(0.1, min(1, (width - margin) / self.window:GetWidth(), (height - margin) / self.window:GetHeight())))
 end
 
 function UI:SetStandaloneEscape(enabled)
@@ -991,20 +1021,22 @@ function UI:UpdateLabels()
 end
 
 function UI:ConfigureLayout(embedded)
-    self.window:SetSize(embedded and 790 or 1060, 670)
-    self.body:SetHeight(embedded and 350 or 533)
-    self.scroll:SetHeight(embedded and 284 or 467)
-    self.scrollbar:SetHeight(embedded and 279 or 462)
+    self.window:SetSize(embedded and 790 or 1060, embedded and 670 or 720)
+    self.nav:SetHeight(embedded and 490 or 542)
+    shown(self.live, not embedded)
+    self.body:SetHeight(embedded and 350 or 583)
+    self.scroll:SetHeight(embedded and 284 or 517)
+    self.scrollbar:SetHeight(embedded and 279 or 512)
     self.inspector:ClearAllPoints()
     if embedded then
         self.inspector:SetPoint("TOPLEFT", 225, -438)
         self.inspector:SetSize(538, 171)
     else
-        self.inspector:SetPoint("TOPLEFT", 776, -76)
-        self.inspector:SetSize(266, 533)
+        self.inspector:SetPoint("TOPLEFT", 776, -220)
+        self.inspector:SetSize(266, 439)
     end
     local width = embedded and 506 or 234
-    self.detailScroll:SetSize(width, embedded and 135 or 496)
+    self.detailScroll:SetSize(width, embedded and 135 or 402)
     self.detailChild:SetWidth(width - 2)
     self.detailTitle:SetWidth(width - 2); self.detailText:SetWidth(width - 2)
     self.profile:ClearAllPoints(); self.profile:SetPoint("TOPRIGHT", embedded and -20 or -60, -25)
@@ -1081,11 +1113,21 @@ function UI:Create()
         if math.abs(self.scroll:GetVerticalScroll() - value) > 0.1 then self.scroll:SetVerticalScroll(value) end
     end)
     self.empty = label(body, L.UI_NO_RESULTS, 14); self.empty:SetPoint("TOPLEFT", 24, -73); self.empty:SetWidth(480)
+    local live = frame("Frame", nil, w)
+    self.live = live
+    live:SetSize(266, 132); live:SetPoint("TOPLEFT", 776, -76); backdrop(live)
+    local caption = label(live, L.UI_DISTANCE .. " (" .. L.UI_YARDS .. ")", 13, T.muted)
+    caption:SetPoint("TOPLEFT", 18, -18); caption:SetWidth(230)
+    self.distanceValue = label(live, "", 28, ACCENT)
+    self.distanceValue:SetPoint("TOPLEFT", 18, -48)
+    bar(live, T.line, 230, 5, "BOTTOMLEFT", 18, 25)
+    self.distanceFill = bar(live, ACCENT, 1, 5, "BOTTOMLEFT", 18, 25)
     local inspector = frame("Frame", nil, w); self.inspector = inspector; inspector:SetPoint("TOPLEFT", 776, -76); inspector:SetSize(266, 533); backdrop(inspector)
     self.detailScroll = CreateFrame("ScrollFrame", nil, inspector); self.detailScroll:SetPoint("TOPLEFT", 16, -18); self.detailScroll:SetSize(234, 496)
     self.detailChild = CreateFrame("Frame", nil, self.detailScroll); self.detailChild:SetSize(232, 500); self.detailScroll:SetScrollChild(self.detailChild)
     self.detailTitle = label(self.detailChild, "", 16, ACCENT); self.detailTitle:SetPoint("TOPLEFT", 0, 0); self.detailTitle:SetWidth(232)
     self.detailText = label(self.detailChild, "", 14); self.detailText:SetPoint("TOPLEFT", self.detailTitle, "BOTTOMLEFT", 0, -18); self.detailText:SetWidth(232)
+    if self.detailText.SetSpacing then self.detailText:SetSpacing(4) end
     self.detailScroll:EnableMouseWheel(true)
     self.detailScroll:SetScript("OnMouseWheel", function(f, d) f:SetVerticalScroll(max(0, min(f:GetVerticalScrollRange(), f:GetVerticalScroll() - d * 50))) end)
     self.status = label(w, "", 12, T.muted); self.status:SetPoint("BOTTOMLEFT", 22, 27); self.status:SetWidth(810)
