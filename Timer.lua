@@ -57,7 +57,15 @@ function Timer.NewTimer(delay, callback)
     return token
 end
 
-function Timer.After(delay, callback) Timer.NewTimer(delay, callback) end
+function Timer.After(delay, callback)
+    -- Nobody can cancel this one, so the token and its closures are not needed.
+    if native and type(native.After) == "function" then
+        assert(type(callback) == "function", "timer callback must be a function")
+        native.After(Delay(delay), function() Run(callback) end)
+        return
+    end
+    Timer.NewTimer(delay, callback)
+end
 function Timer.CancelTimer(token)
     if token and type(token.Cancel) == "function" then token:Cancel() end
 end

@@ -5,7 +5,6 @@ local Shoulder = ns.ShoulderCompensation
 local Compat = ns.Compat or {}
 
 local CreateFrame = CreateFrame
-local UnitBuff = UnitBuff
 local UnitClass = UnitClass
 local UnitRace = UnitRace
 local UnitSex = UnitSex
@@ -20,7 +19,6 @@ local strsplit = strsplit
 local pcall = pcall
 
 local C_MountJournal = _G.C_MountJournal
-local C_UnitAuras = _G.C_UnitAuras
 local GetShapeshiftFormID = _G.GetShapeshiftFormID
 
 local modelFrame = CreateFrame and CreateFrame("PlayerModel") or nil
@@ -63,46 +61,12 @@ local function SafeBoolCall(func, ...)
     return IsTruthySafe(result)
 end
 
-local function SafeAuraSpellIdAtIndex(unit, index)
-    if C_UnitAuras and C_UnitAuras.GetBuffDataByIndex then
-        local ok, aura = pcall(C_UnitAuras.GetBuffDataByIndex, unit, index)
-        if not ok or not IsTruthySafe(aura) then
-            return nil
-        end
-        local okId, spellId = pcall(function() return aura.spellId end)
-        if not okId then return nil end
-        return Plain(spellId)
-    end
-
-    if UnitBuff then
-        local ok, _, _, _, _, _, _, _, _, _, spellId = pcall(UnitBuff, unit, index)
-        if ok then
-            return Plain(spellId)
-        end
-    end
-
-    return nil
-end
-
--- Every caller asks whether the PLAYER has one specific, known spell ID. On
--- 12.1 the index-based route (GetBuffDataByIndex / UnitBuff) raises a Lua error
--- the moment auras turn secret - combat, encounters, M+ and PvP, i.e. most of
--- the time the shoulder offset actually needs recomputing. The spellID route is
--- explicitly still permitted for addons, so prefer it and keep the index scan
--- only for clients that do not offer GetPlayerAuraBySpellID.
-local function HasAuraSpell(unit, wantedSpellId)
-    if unit == "player" and C_UnitAuras and C_UnitAuras.GetPlayerAuraBySpellID then
-        local ok, aura = pcall(C_UnitAuras.GetPlayerAuraBySpellID, wantedSpellId)
-        return ok and IsTruthySafe(aura)
-    end
-
-    for i = 1, 40 do
-        local spellId = SafeAuraSpellIdAtIndex(unit, i)
-        if spellId == wantedSpellId then
-            return true
-        end
-    end
-    return false
+-- One secret-safe aura lookup for the whole addon. The copy that lived here
+-- rescanned all 40 buff slots for every spell on clients without the spell ID
+-- API; the shared one reads them once and stops at the last buff.
+local function HasAuraSpell(spellID)
+    local lookup = ns.Functions and ns.Functions.HasPlayerAura
+    return lookup and lookup(spellID) or false
 end
 
 -- Imported and adapted from CameraOverShoulderFix.
@@ -582,13 +546,13 @@ function Shoulder:GetNormalPlayerFactor()
     local _, englishClass = SafeUnitClass("player")
 
     if englishClass == "DEMONHUNTER" and raceFile and sex then
-        if HasAuraSpell("player", 162264) then
+        if HasAuraSpell(162264) then
             local v = self.demonhunterFormToShoulderOffsetFactor
                 and self.demonhunterFormToShoulderOffsetFactor[raceFile]
                 and self.demonhunterFormToShoulderOffsetFactor[raceFile][sex]
                 and self.demonhunterFormToShoulderOffsetFactor[raceFile][sex]["Havoc"]
             if v then return v end
-        elseif HasAuraSpell("player", 187827) then
+        elseif HasAuraSpell(187827) then
             local v = self.demonhunterFormToShoulderOffsetFactor
                 and self.demonhunterFormToShoulderOffsetFactor[raceFile]
                 and self.demonhunterFormToShoulderOffsetFactor[raceFile][sex]
@@ -641,7 +605,7 @@ function Shoulder:GetMountedFactor()
         return nil
     end
 
-    if HasAuraSpell("player", 87840) then
+    if HasAuraSpell(87840) then
         local _, raceFile = SafeUnitRace("player")
         local sex = SafeUnitSex("player")
         local modelId = self:GetCurrentModelId()
@@ -655,11 +619,11 @@ function Shoulder:GetMountedFactor()
         return 6
     end
 
-    if HasAuraSpell("player", 40212) then
+    if HasAuraSpell(40212) then
         return 2.5
     end
 
-    if HasAuraSpell("player", 386196) then
+    if HasAuraSpell(386196) then
         local modelId = self:GetCurrentModelId()
         if modelId and self.playerModelOffsetFactors[modelId] then
             return self.playerModelOffsetFactors[modelId] * 10

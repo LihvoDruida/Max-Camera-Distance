@@ -210,6 +210,7 @@ local function HasPlayerAura(spellID)
     end
     return Functions._auraCache.spells[spellID] == true
 end
+Functions.HasPlayerAura = HasPlayerAura -- shared with ShoulderCompensation
 
 -- =====================================================================
 -- 2) STATE
@@ -2302,9 +2303,8 @@ local function ResolveZoomTarget(db, includeDiagnostics)
     local signals = GetCombatSignals(db)
     local rawContext = signals.rawContext
     local resolvedContext = rawContext
-    local triggerConfig = GetCombatTriggerConfig(db)
-    local activeTriggers = { player = false, group = false, encounter = false, threat = false, worldBoss = false }
-    local combatActive = false
+    -- Only the diagnostics read the two tables; they always evaluate them.
+    local combatActive, triggerConfig, activeTriggers = false, nil, nil
     if includeDiagnostics or (db and db.autoCombatZoom) then
         combatActive, triggerConfig, activeTriggers = GetCombatActivation(db, signals, includeDiagnostics)
     end
@@ -3077,6 +3077,7 @@ end
 local shoulderRefreshQueued = false
 
 function Functions:RequestShoulderRefresh()
+    self._auraCache.expiresAt = 0 -- an aura may be the reason for this refresh
     -- When ActionCam shoulder tracking is not active there is nothing to write.
     -- Keep only the compensation cache invalidation so the next activation uses
     -- fresh model/mount data instead of scheduling timers for every aura/spell.
