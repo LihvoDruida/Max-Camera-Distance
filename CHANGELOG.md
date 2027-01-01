@@ -1,5 +1,19 @@
 # Unreleased
 
+- Updating from an old version keeps your group and PvP distances. In released
+  builds they were replaced by the maximum distance.
+- A new character, or a first install, starts from your game settings. Mouse
+  look speed, the motion sickness option and others used to be overwritten.
+- Your motion sickness settings come back after the shoulder camera.
+- Logging out no longer resets the gamepad movement angles.
+- Forever: gamepad mode follows "Enable Gamepad UI", and controls the game's
+  Gamepad page already has are left to it.
+- AFK mode no longer interrupts crafting on Classic clients.
+- The mouse wheel is respected while a return delay resumes after peeking.
+- Resetting a settings page also releases the client settings it managed.
+- Settings search ignores letter case in German and French.
+- Aura refreshes without a new or removed aura cost no camera work.
+
 - Respect the native zoom speed limit on long moves. Bound fallback easing,
   complete callbacks once and preserve external zoom speed edits.
 - Cancel stale transitions on view changes, manual control and housing editor
