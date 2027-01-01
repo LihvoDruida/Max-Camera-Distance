@@ -24,7 +24,12 @@ SOURCE = ROOT / f"{ADDON}.toc"
 # probes remain regressions; they must not expand the advertised TOC scope.
 SUPPORT = json.loads((ROOT / "tools/official_clients.json").read_text(encoding="utf-8"))
 RETAIL = next(item for item in SUPPORT["products"] if item["key"] == "retail")
-MAINLINE_INTERFACE = ", ".join(str(value) for value in [RETAIL["interface"], *RETAIL.get("test_interfaces", [])])
+# Forever belongs to the same "mainline" TOC family: Blizzard's own addons ship
+# only _Mainline.toc there. If the client picks that file over _Camelot.toc it
+# must still find its interface, or the addon is listed as out of date.
+FOREVER = next(item for item in SUPPORT["products"] if item["key"] == "forever")
+MAINLINE_INTERFACE = ", ".join(str(value) for item in (RETAIL, FOREVER)
+                               for value in [item["interface"], *item.get("test_interfaces", [])])
 FLAVOURS = {}
 for item in SUPPORT["products"]:
     interfaces = [item["interface"], *item.get("test_interfaces", [])]
@@ -35,6 +40,7 @@ for item in SUPPORT["products"]:
             "expansion": item["expansion"],
             "extra_files": tuple(item.get("extra_files", [])),
         }
+FLAVOURS["Mainline"]["interface"] = MAINLINE_INTERFACE
 FLAVOURS["Classic"] = {
     "interface": ", ".join(str(item["interface"]) for item in SUPPORT["products"] if item["key"] not in ("retail", "forever")),
     "flavor": "classic",
