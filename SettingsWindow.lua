@@ -122,10 +122,16 @@ local function clean(text)
 end
 local upper = { "А", "Б", "В", "Г", "Ґ", "Д", "Е", "Є", "Ж", "З", "И", "І", "Ї", "Й", "К", "Л", "М", "Н", "О", "П", "Р", "С", "Т", "У", "Ф", "Х", "Ц", "Ч", "Ш", "Щ", "Ь", "Ю", "Я" }
 local lower = { "а", "б", "в", "г", "ґ", "д", "е", "є", "ж", "з", "и", "і", "ї", "й", "к", "л", "м", "н", "о", "п", "р", "с", "т", "у", "ф", "х", "ц", "ч", "ш", "щ", "ь", "ю", "я" }
+local foldMap = {}
+for i, value in ipairs(upper) do foldMap[value] = lower[i] end
+-- German and French capitals: U+00C0-U+00DE lie 32 below their small letters.
+for byte = 128, 158 do
+    if byte ~= 151 then foldMap["\195" .. string.char(byte)] = "\195" .. string.char(byte + 32) end
+end
+foldMap["Œ"], foldMap["Ÿ"] = "œ", "ÿ"
+-- One pass over the two-byte letters instead of one pass per letter.
 local function fold(text)
-    text = clean(text):lower()
-    for i, value in ipairs(upper) do text = text:gsub(value, lower[i]) end
-    return text
+    return (clean(text):lower():gsub("[\195-\210][\128-\191]", foldMap))
 end
 
 -- Every callback receives the option path just like the previous schema did.
