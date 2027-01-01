@@ -1,5 +1,12 @@
 # Unreleased
 
+- Settings menu: categories are headings now, with their pages indented below.
+  Pages are regrouped into Camera, Combat, Situations and Profiles & System.
+- Choose the language in the title bar, left of the close button.
+- The maximum distance left over from the last session is no longer saved as
+  your Max Distance at login.
+- Cyrillic headings have their proper size; slider fills, the distance bar,
+  the knob of switched-off options and list arrows are drawn again.
 - Forever: the shoulder camera works in the gamepad interface, where the game
   pins character centering with a temporary value.
 - Support the 1.60.2 Forever test build, and Forever clients that load the
