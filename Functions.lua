@@ -2565,24 +2565,19 @@ local function IsPlayerAFKSafe()
     return SafeBoolCall(UnitIsAFK, "player")
 end
 
+-- Hiding the UI closes every window, and closing a profession window ends its
+-- queue (TradeSkillFrame_OnHide calls CloseTradeSkill on Classic).
+Functions.PROFESSION_FRAMES = { "ProfessionsFrame", "ProfessionsCustomerOrdersFrame", "TradeSkillFrame", "CraftFrame" }
+
 local function IsProfessionActivityBlockingAfk()
-    if not USES_MODERN_API then
-        return false
+    for _, name in ipairs(Functions.PROFESSION_FRAMES) do
+        local window = _G[name]
+        if type(window) == "table" and SafeBoolCall(window.IsShown, window) then return true end
     end
-
-    if type(IsRecipeRepeating) == "function" and IsRecipeRepeating() then
-        return true
-    end
-
-    if _G.ProfessionsFrame and _G.ProfessionsFrame:IsShown() then
-        return true
-    end
-
-    if _G.ProfessionsCustomerOrdersFrame and _G.ProfessionsCustomerOrdersFrame:IsShown() then
-        return true
-    end
-
-    return false
+    -- On modern clients the queue also runs with the window closed.
+    local tradeSkill = _G.C_TradeSkillUI
+    local remaining = type(tradeSkill) == "table" and SafeValueCall(tradeSkill.GetRemainingRecasts) or nil
+    return (tonumber(Compat.Plain(remaining)) or 0) > 0
 end
 
 local function StopAfkRotation()
