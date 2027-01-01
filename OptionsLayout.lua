@@ -146,8 +146,6 @@ function Layout:Apply(options)
     root.profiles.args.reset = nil
     move(root.reloadGroup.args, root.profiles.args, { "resetBtn" }, 6)
 
-    root.debugSettings.order, root.profiles.order = 11, 12
-
     -- Every settings page ends with a reset of just that page.
     for key, group in pairs(root) do
         if type(group) == "table" and group.type == "group" and group.args
@@ -162,23 +160,26 @@ function Layout:Apply(options)
         end
     end
     root.reloadGroup.args.languageOverride.sorting = ns.Locale.order
+    root.reloadGroup.args.languageOverride.mcdTitleBar = true
 
-    -- Keep categories contiguous. The former inline utility group was
-    -- reachable only via search or a long scroll on the overview.
-    root.actionCamSettings.order, root.gamePadSettings.order = 3.1, 3.2
+    -- The former inline utility group was reachable only via search or a
+    -- long scroll on the overview.
     root.reloadGroup.inline = false
-    root.reloadGroup.order = 10
     root.reloadGroup.name = L:Get("UI_QUICK_ACTIONS")
 
     -- Navigation categories, in page order.
-    for _, entry in ipairs({
-        { "UI_CAT_CAMERA", { "generalSettings", "zoomSettings", "actionCamSettings", "gamePadSettings" } },
-        { "UI_CAT_AUTOMATION", { "smartSettings", "activitySettings", "pvpActivitySettings", "mountSettings", "indoorSettings", "castSettings", "afkSettings" } },
-        { "UI_CAT_WORLD", { "advancedSettings", "foreverGraphics" } },
-        { "UI_CAT_SYSTEM", { "reloadGroup", "debugSettings", "profiles" } },
+    -- This list alone decides both the grouping and the order of the pages.
+    for index, entry in ipairs({
+        { "UI_CAT_CAMERA", { "generalSettings", "zoomSettings", "actionCamSettings", "gamePadSettings", "advancedSettings", "foreverGraphics" } },
+        { "UI_CAT_COMBAT", { "smartSettings", "activitySettings", "pvpActivitySettings" } },
+        { "UI_CAT_SITUATIONS", { "mountSettings", "indoorSettings", "castSettings", "afkSettings" } },
+        { "UI_CAT_SYSTEM", { "profiles", "reloadGroup", "debugSettings" } },
     }) do
-        for _, key in ipairs(entry[2]) do
-            if root[key] then root[key].mcdCategory = L:Get(entry[1]) end
+        for position, key in ipairs(entry[2]) do
+            if root[key] then
+                root[key].mcdCategory = L:Get(entry[1])
+                root[key].order = index * 10 + position
+            end
         end
     end
 

@@ -708,5 +708,6 @@ L["UI_FEATURE_OFF"] = "Cette fonction est désactivée. Activez-la pour utiliser
 L["UI_WHEEL_HINT"] = "Maj + molette règle un curseur ; la molette seule fait défiler la page."
 L["UI_CAT_CAMERA"] = "Caméra"
 L["UI_CAT_AUTOMATION"] = "Zoom automatique"
-L["UI_CAT_WORLD"] = "Monde et visuels"
+L["UI_CAT_COMBAT"] = "Combat"
+L["UI_CAT_SITUATIONS"] = "Situations"
 L["UI_CAT_SYSTEM"] = "Profils et système"

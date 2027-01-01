@@ -708,5 +708,6 @@ L["UI_FEATURE_OFF"] = "Diese Funktion ist ausgeschaltet. Schalte sie ein, um die
 L["UI_WHEEL_HINT"] = "Umschalt + Mausrad verstellt einen Schieberegler; das Mausrad allein scrollt die Seite."
 L["UI_CAT_CAMERA"] = "Kamera"
 L["UI_CAT_AUTOMATION"] = "Automatischer Zoom"
-L["UI_CAT_WORLD"] = "Welt & Grafik"
+L["UI_CAT_COMBAT"] = "Kampf"
+L["UI_CAT_SITUATIONS"] = "Situationen"
 L["UI_CAT_SYSTEM"] = "Profile & System"
