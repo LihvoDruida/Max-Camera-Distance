@@ -201,6 +201,36 @@ end
 -- =====================================================================
 local scenarios = {}
 local function Scenario(name, fn) scenarios[#scenarios + 1] = { name = name, fn = fn } end
+Scenario("client theme, compact overview and utility navigation", function(sim, label)
+    local ui = sim.ns.SettingsWindow
+    local expected = ({ forever = "forever", titan = "wrath" })[sim.flavorKey] or "retail"
+    Check(ui.themeKey == expected, label .. ": palette follows product")
+    sim:Slash("config"); sim:Advance(0.5)
+    ui:SelectPage("overview")
+    local controls, visited, previous = 0, {}, nil
+    for _, row in ipairs(ui.rows) do
+        if row.option.type ~= "header" then controls = controls + 1 end
+    end
+    Check(controls == 6 and ui.content:GetHeight() <= ui.scroll:GetHeight(), label .. ": overview fits standalone")
+    for _, page in ipairs(ui.pages) do
+        if page.category and page.category ~= previous then
+            Check(not visited[page.category], label .. ": contiguous " .. page.category)
+            visited[page.category], previous = true, page.category
+        end
+    end
+    ui:SelectPage("reloadGroup")
+    local actions = {}
+    for _, row in ipairs(ui.rows) do actions[row.info[2] or "header"] = true end
+    Check(actions.quickStartHealer and actions.minimapButton and actions.languageOverride, label .. ": quick actions available")
+    ui.window:Hide()
+    sim.env.Settings.OpenToCategory(1); sim:Advance(0.25)
+    Check(not ui.live:IsShown() and ui.window:GetWidth() == 790, label .. ": embedded layout")
+    sim.env.SettingsPanel:Hide(); sim:Slash("config"); sim:Advance(0.25)
+    Check(ui.live:IsShown() and ui.window:GetWidth() == 1060, label .. ": restore standalone layout")
+    ui.window:Hide(); sim:Advance(2)
+    SettledInvariants(sim, label)
+end)
+
 
 Scenario("max distance slider and external changes", function(sim, label)
     sim:SetOption("maxZoomFactor", 20); sim:Advance(1)
