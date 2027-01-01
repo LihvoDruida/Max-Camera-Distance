@@ -1506,6 +1506,35 @@ end
 local compatCases = {}
 local function CompatCase(name, fn) compatCases[#compatCases + 1] = { name = name, fn = fn } end
 
+CompatCase("profiles of older versions migrate under AceDB", function(fl, mode, label)
+    for _, ace in ipairs({ true, false }) do
+        local l = label .. (ace and " AceDB" or " built-in")
+        local function saved(profile)
+            return { profileKeys = { ["Tester - Realm"] = "Tester - Realm" }, profiles = { ["Tester - Realm"] = profile } }
+        end
+        local sim = NewSim(fl, { cvarDelivery = mode, aceDB = ace, savedVariables = saved({
+            partyCombatZoomFactor = 21, partyCombatPreset = "close", partyCombatReturnDelay = 3,
+            pvpCombatZoomFactor = 17 }) })
+        local db = sim:Profile()
+        Check(db.dungeonCombatZoomFactor == 21 and db.dungeonCombatPreset == "close" and db.dungeonCombatReturnDelay == 3,
+            l .. ": dungeon settings taken from the old group ones",
+            ("%s %s %s"):format(tostring(db.dungeonCombatZoomFactor), tostring(db.dungeonCombatPreset), tostring(db.dungeonCombatReturnDelay)))
+        Check(db.arenaCombatZoomFactor == 17 and db.battlegroundCombatZoomFactor == 17, l .. ": PvP distances migrated",
+            tostring(db.arenaCombatZoomFactor))
+        -- The migration runs once: later choices, defaults included, win.
+        db.dungeonCombatZoomFactor, db.dungeonCombatPreset = sim.maxYards, "manual"
+        local sim2 = NewSim(fl, { cvarDelivery = mode, aceDB = ace, savedVariables = sim:Logout() })
+        db = sim2:Profile()
+        Check(db.dungeonCombatZoomFactor == sim.maxYards and db.dungeonCombatPreset == "manual", l .. ": later choices survive the next login")
+        Check(db.arenaCombatZoomFactor == 17, l .. ": migrated value is saved", tostring(db.arenaCombatZoomFactor))
+        CheckClean(sim, l); CheckClean(sim2, l .. " relog")
+        -- The oldest split: one distance for every group, raids included.
+        db = NewSim(fl, { cvarDelivery = mode, aceDB = ace, savedVariables = saved({ groupCombatZoomFactor = 26 }) }):Profile()
+        Check(db.raidCombatZoomFactor == 26 and db.dungeonCombatZoomFactor == 26 and db.worldCombatZoomFactor == sim.maxYards,
+            l .. ": single group distance", tostring(db.raidCombatZoomFactor))
+    end
+end)
+
 CompatCase("settings round trip with AceDB", function(fl, mode, label)
     local sim = NewSim(fl, { cvarDelivery = mode, aceDB = true })
     Check(not sim.ns.Database.usingFallbackDB, label .. ": AceDB in use")

@@ -457,30 +457,47 @@ function Database:ResetCurrentProfile()
 end
 
 -- ============================================================================
+-- MIGRATION: old group / PvP distances -> one distance per activity
+-- ============================================================================
+-- Must see the RAW saved profiles. AceDB writes every default into a profile
+-- the first time it is opened, so once db.profile exists each new activity
+-- already holds the client maximum and the player's old distance looked
+-- superseded: it was dropped instead of carried over. Each profile is migrated
+-- once, because the old keys are removed here.
+function Database:MigrateActivityKeys()
+    local rawDb = _G.MaxCameraDistanceDB
+    if type(rawDb) ~= "table" or type(rawDb.profiles) ~= "table" then return end
+    if not (Contexts and Contexts.DEFINITIONS) then return end
+
+    for _, profile in pairs(rawDb.profiles) do
+        if type(profile) == "table" then
+            local legacyGroup = profile.groupCombatZoomFactor
+            local used = { groupCombatZoomFactor = true }
+            local function adopt(key, legacyKey, fallback)
+                if legacyKey then used[legacyKey] = true end
+                if profile[key] == nil then
+                    local value = legacyKey and profile[legacyKey]
+                    if value == nil then value = fallback end
+                    profile[key] = value
+                end
+            end
+            for _, def in pairs(Contexts.DEFINITIONS) do
+                -- The oldest split had one distance for every kind of group.
+                adopt(def.distanceKey, def.legacyDistanceKey, def.kind ~= "neutral" and legacyGroup or nil)
+                adopt(def.presetKey, def.legacyPresetKey)
+                adopt(def.delayKey, def.legacyDelayKey)
+            end
+            for key in pairs(used) do profile[key] = nil end
+        end
+    end
+end
+
+-- ============================================================================
 -- MIGRATIONS (fills missing keys, never overwrites user's choices)
 -- ============================================================================
 function Database:ApplyMigrations(profile)
     if not profile then return end
 
-    -- Capture legacy activity values before filling defaults (including AceDB
-    -- metatable defaults). Otherwise every new activity already looks present.
-    if Contexts and Contexts.DEFINITIONS then
-        local legacyGroup = rawget(profile, "groupCombatZoomFactor")
-        for _, def in pairs(Contexts.DEFINITIONS) do
-            if def.legacyDistanceKey and rawget(profile, def.distanceKey) == nil then
-                local value = rawget(profile, def.legacyDistanceKey) or legacyGroup
-                if value ~= nil then profile[def.distanceKey] = value end
-            end
-            if def.legacyPresetKey and rawget(profile, def.presetKey) == nil then
-                local value = rawget(profile, def.legacyPresetKey)
-                if value ~= nil then profile[def.presetKey] = value end
-            end
-            if def.legacyDelayKey and rawget(profile, def.delayKey) == nil then
-                local value = rawget(profile, def.legacyDelayKey)
-                if value ~= nil then profile[def.delayKey] = value end
-            end
-        end
-    end
     local legacyShoulder = profile.actionCamShoulder
     local missingShoulderInCombat = (profile.actionCamShoulderInCombat == nil)
     local missingShoulderOutOfCombat = (profile.actionCamShoulderOutOfCombat == nil)
@@ -960,6 +977,7 @@ function Database:InitDB()
     -- defaults metatable (afterwards a stripped key is indistinguishable from
     -- a key that legitimately holds the default value).
     self:MigrateDynamicCVarDefaults()
+    self:MigrateActivityKeys()
 
     ResolveAceDB()
 
