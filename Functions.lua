@@ -1674,6 +1674,7 @@ local function ApplyManualCameraCapOnly(targetYards, reason)
 end
 
 function Functions:ApplyManualCameraCapOnly(reason)
+    if self:IsGameCameraActive() then return end
     local db = DB()
     if not db then return nil end
     SanitizeRuntimeProfile(db)
@@ -2678,7 +2679,7 @@ local function CanEnterAfkMode(db)
     end
 
     if Functions:IsHouseEditorActive() then return false, "house_editor" end
-    if Functions:IsBarberShopActive() then return false, "barbershop" end
+    if Functions:IsGameCameraActive() then return false, "game_camera" end
 
     if not IsPlayerAFKSafe() then
         return false, "not_afk"
@@ -3028,7 +3029,7 @@ function Functions:ApplyShoulderOffset(force)
     if not db then return false, false end
     -- The barber camera is framed by the game; a preview must not shift it.
     -- Closing the shop refreshes the offset.
-    if self:IsBarberShopActive() then return false, false end
+    if self:IsGameCameraActive() then return false, false end
 
     if raceFirstPersonApplied or not shoulderHandlerFrame:IsShown() then
         shoulderHandlerFrame.lastZoom = -1
@@ -3216,6 +3217,7 @@ function Functions:IsShoulderCombatContext()
 end
 
 function Functions:UpdateActionCam()
+    if self:IsGameCameraActive() then return end
     local db = DB()
     if not db then return end
 
@@ -3503,6 +3505,11 @@ end
 
 local function SaveCurrentZoomForState(state)
     if not state then return end
+    if Functions._resumingCamera then
+        -- The live zoom still belongs to the scene we just left.
+        lastZoomByState[state] = Functions._resumingCamera.zoom
+        return
+    end
     if afkCamera.exiting then
         -- The visible AFK close-up is not a manual zoom for the previous state.
         if state == afkCamera.smartState and afkCamera.zoom ~= nil then
@@ -3848,7 +3855,7 @@ function Functions:UpdateSmartZoomState(event)
     -- or when we explicitly force a manual refresh.
     local stateSame = (newState == currentZoomState)
     local capAligned = IsZoomCapAligned(capYards)
-    if stateSame and not afkCamera.exiting and HasStateManualOverride(newState, targetYards, transitionTime, db) then
+    if stateSame and not Functions._resumingCamera and not afkCamera.exiting and HasStateManualOverride(newState, targetYards, transitionTime, db) then
         if not capAligned then
             ApplyZoomCap(capYards)
         end
@@ -4111,8 +4118,8 @@ end
 -- sideways. While it is open MCD leaves the camera entirely alone - like the
 -- house editor - and on the way out puts the zoom back where it was before
 -- the player sat down. BARBER_SHOP_OPEN/CLOSE exist on every client.
-Functions.BARBER_RESTORE_DELAY = 0.15  -- let the client finish its own exit camera
-Functions.BARBER_RESTORE_TIME = 0.35
+Functions.CAMERA_RESTORE_DELAY = 0.15  -- let the client finish its own exit camera
+Functions.CAMERA_RESTORE_TIME = 0.35
 
 function Functions:IsBarberShopActive()
     local barber = self._barber
@@ -4134,26 +4141,36 @@ end
 -- The game owns the camera: Smart Zoom, Reactive Zoom, peek and the shoulder
 -- offset keep their hands off it.
 function Functions:IsGameCameraActive()
-    return self:IsHouseEditorActive() or self:IsBarberShopActive()
+    return self:IsBarberShopActive() or self._cameraReturn ~= nil or self:IsHouseEditorActive()
+end
+
+-- Owners can overlap or replace one another during the exit delay. Only the
+-- first owner captures the player's position. Never snapshot a scene camera.
+function Functions:SuspendCamera(owner)
+    self[owner] = true
+    self._resumeToken = nil
+    if self._cameraReturn then return end
+    local peek = self._peek
+    local pending = (peek and peek.pending) or pendingReturnInfo
+    local zoom = (pending and pending.destination) or (peek and peek.zoom)
+        or (afkActive and afkCamera.zoom)
+    if not zoom and self._autoMoveEndsAt and GetTime() < self._autoMoveEndsAt then
+        zoom = lastAutoAppliedZoomYards
+    end
+    self._cameraReturn = {
+        zoom = zoom or self:ReadCameraZoom(), state = currentZoomState,
+        target = self._stateAutoTarget[currentZoomState], profile = DB(),
+        context = lastCombatContext,
+    }
+    if afkActive then ExitAfkMode("game_camera", false, false) end
+    self:ReleaseCameraTransition()
 end
 
 function Functions:OnBarberShopOpen()
     if self._barber then return end
-    local db = DB()
-    self._barber = {
-        at = GetTime and GetTime() or 0,
-        zoom = self:ReadCameraZoom(),
-        state = currentZoomState,
-        -- A return still running (combat just ended, a dismount): the camera
-        -- had not reached its state yet, so it goes to the return's target.
-        pendingTarget = pendingReturnInfo and pendingReturnInfo.target or nil,
-        profile = db,
-    }
-    if self._peek then self._peek = nil end
-    self:ReleaseCameraTransition()
-    pendingReturnInfo = nil
+    self:SuspendCamera("_barber")
+    self._barber = { at = GetTime() }
     self:WatchBarberShop()
-    self:logMessage("info", "Barbershop: camera handed to the game")
 end
 
 -- Nothing else asks about the shop while the camera is parked, so a lost
@@ -4167,55 +4184,50 @@ function Functions:WatchBarberShop()
     end)
 end
 
-function Functions:OnBarberShopClose(reason)
-    local barber = self._barber
-    if not barber then return end
-    self._barber = nil
-    local token = (self._barberToken or 0) + 1
-    self._barberToken = token
-    local function restore()
-        if self._barberToken ~= token or self:IsGameCameraActive() then return end
+function Functions:ResumeCamera(owner)
+    if not self[owner] then return end
+    self[owner] = nil
+    if self._barber or self._scriptedCamera then return end
+    local token = {}
+    self._resumeToken = token
+    C_Timer.After(self.CAMERA_RESTORE_DELAY, function()
+        if self._resumeToken ~= token then return end
+        local saved = self._cameraReturn
+        self._resumeToken, self._cameraReturn = nil, nil
         local db = DB()
-        local smart = db and (db.autoCombatZoom or db.autoMountZoom)
-        local target, cap = barber.pendingTarget or barber.zoom, nil
-        if smart then
-            local newState, stateTarget = ComputeDesiredState(db)
-            if newState ~= barber.state then
-                -- Mounted, left a city, combat started: the new state's
-                -- distance wins over the old position.
+        if not saved or not db or self:IsGameCameraActive() then return end
+        self:InvalidateRuntimeCaches()
+        local target, cap = saved.zoom, nil
+        if db.autoCombatZoom or db.autoMountZoom then
+            local state, yards, context = ResolveZoomTarget(db)
+            if db ~= saved.profile or state ~= saved.state or not target
+                or (saved.target and math_abs(yards - saved.target) > 0.01)
+                or (state == ZOOM_STATE_COMBAT and context ~= saved.context) then
                 target = nil
+                self._resumingCamera = saved
                 self:AdjustCamera(true, "manual_update")
+                self._resumingCamera = nil
             else
-                cap = self:GetSmartZoomCapYards(db, stateTarget)
+                cap = self:GetSmartZoomCapYards(db, yards)
             end
-        elseif db then
-            -- Smart Zoom was switched off in the chair (key binding, options):
-            -- the manual mode switch the pause held back happens now, before
-            -- the distance comes back.
-            self:AdjustCamera(true, "barbershop")
+        else
+            self:AdjustCamera(true, "camera_return")
+            cap = GetDistanceValue(db, "maxZoomFactor") or db.maxZoomFactor
         end
-        if target then
+        if target and cap then
             stateToken = stateToken + 1
             CancelTransition()
-            pendingReturnInfo = nil
-            -- Only the distance moves: the wheel limit stays what it is.
-            if not cap then
-                local factor = tonumber(SafeGetCVar("cameraDistanceMaxZoomFactor"))
-                cap = factor and factor * CONVERSION_RATIO or target
-            end
-            ApplyZoomTransition(math.min(target, cap), self.BARBER_RESTORE_TIME, cap)
+            ApplyZoomTransition(target, self.CAMERA_RESTORE_TIME, cap)
         end
         self:RequestShoulderRefresh()
-        if self.UpdateActionCam then self:UpdateActionCam() end
-        -- Catch up with anything that changes right after.
-        self:ScheduleStabilizedUpdate({ self.BARBER_RESTORE_TIME + 0.1, self.BARBER_RESTORE_TIME + 0.5 }, false, "barbershop")
-    end
-    if C_Timer and C_Timer.After then
-        C_Timer.After(self.BARBER_RESTORE_DELAY, restore)
-    else
-        restore()
-    end
-    self:logMessage("info", "Barbershop closed (" .. tostring(reason or "event") .. "): restoring the camera")
+        self:UpdateActionCam()
+        self:RefreshAfkMode()
+        self:ScheduleStabilizedUpdate({ 0.45, 0.85 }, false, "camera_return")
+    end)
+end
+
+function Functions:OnBarberShopClose()
+    self:ResumeCamera("_barber")
 end
 
 -- =====================================================================
@@ -4623,7 +4635,8 @@ function Functions:ReleaseCameraTransition()
     CancelTransition()
     if LibCamera and LibCamera.IsZooming and LibCamera:IsZooming() then
         SafeLibCall(LibCamera, "StopZooming")
-    elseif ns.ReactiveZoom and ns.ReactiveZoom.ResetTarget then
+    end
+    if ns.ReactiveZoom and ns.ReactiveZoom.ResetTarget then
         ns.ReactiveZoom:ResetTarget()
     end
 end
@@ -5455,6 +5468,11 @@ function Functions:OnCVarUpdate(_, cvarName, value)
 
     local db = DB()
     if not db then return end
+
+    -- A scripted view can temporarily replace both the view and its cap.
+    -- Do not fight the client or copy its temporary range into the profile.
+    if (cvarName == "cameraView" or cvarName == "cameraDistanceMaxZoomFactor"
+        or cvarName == "cameraDistanceMax") and self:IsGameCameraActive() then return end
 
     if cvarName == "cameraView" then
         local normalizedView = NormalizeManagedCVarValue(cvarName, value, db)
