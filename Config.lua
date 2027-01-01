@@ -439,6 +439,13 @@ function Config:ResetPage(pageKey)
     if not ok then return 0 end
 
     local defaults = ns.Database:GetDefaultProfile()
+    -- Switch management off through its own setter first: that hands the client
+    -- CVars back. Only resetting the profile key left the last custom values
+    -- in the game with no control over them any more.
+    for _, key in ipairs({ "foreverGroundEffectsOverride", "gamePadAdvancedOverride",
+        "gamePadManageCameraSpeed", "gamePadRelaxFaceMovement" }) do
+        if recorded[key] and db[key] then SetOption(key, false) end
+    end
     local count = 0
     for key in pairs(recorded) do
         if defaults[key] ~= nil and key ~= "language" and key ~= "minimap" then
