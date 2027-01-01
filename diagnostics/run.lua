@@ -819,6 +819,95 @@ local function BarberWritesDuring(sim, from)
     return list
 end
 
+local function RunCameraModes()
+    Suite("modes", "Гармати, керування істотами, сюжетні сцени та повернення камери")
+    for _, fl in ipairs(Emu.FLAVOR_ORDER) do
+        for _, mode in ipairs(DELIVERY) do
+            local label = fl .. "/" .. mode .. ": "
+            local s = NewSim(fl, { cvarDelivery = mode, restricted = Emu.FLAVORS[fl].modern })
+            local F, env = s.ns.Functions, s.env
+            s:SetOption("maxZoomFactor", s.maxYards)
+            s:SetOption("autoCombatZoom", true)
+            s:SetOption("autoMountZoom", true)
+            s:SetOption("combatMinZoom", 15)
+            s:SetOption("ctxSlider_world", 30)
+            s:SetOption("mountZoomInVehicle", true)
+            s:SetOption("reactiveZoom", true)
+            s:SetOption("enableShoulderOutOfCombat", true)
+            s:Advance(5)
+            s:Wheel(-3); s:Advance(2)
+            local want = s:Zoom()
+            local function resumed(name)
+                s:Advance(3)
+                Check(not F:IsGameCameraActive(), label .. name .. " released")
+                Check(near(s:Zoom(), want, 0.55), label .. name .. " restored", s:Zoom() .. " vs " .. want)
+            end
+            local aim, movie, possess = false, false, false
+            env.IsVehicleAimAngleAdjustable = function() return aim end
+            env.MovieFrame = { IsShown = function() return movie end }
+            env.C_ActionBar = {
+                HasOverrideActionBar = function() return true end,
+                IsPossessBarVisible = function() return possess end,
+            }
+            s:Fire("UPDATE_OVERRIDE_ACTIONBAR")
+            s:Fire("UNIT_ENTERING_VEHICLE", "party1")
+            Check(not F:IsGameCameraActive(), label .. "quest bar and other units ignored")
+            s:Fire("UNIT_ENTERING_VEHICLE", "player")
+            Check(F:IsGameCameraActive(), label .. "boarding before UI appears")
+            s.camera.zoom = 2
+            aim, s.world.vehicle = true, true
+            s:Fire("UNIT_ENTERED_VEHICLE", "player")
+            s:Advance(1)
+            Check(s.ns.CameraModes.reason == "aim", label .. "aim overrides mount setting")
+            Check(not F:BeginPeek(), label .. "no peek while aiming")
+            local start = s.now
+            s:Fire("UNIT_MODEL_CHANGED", "player")
+            s:Fire("ZONE_CHANGED_NEW_AREA")
+            s:Advance(2)
+            Check(#BarberWritesDuring(s, start) == 0, label .. "no shoulder or cap writes")
+            Check(near(s:Zoom(), 2, 0.01), label .. "gun zoom untouched")
+            s:Fire("CINEMATIC_START")
+            aim, s.world.vehicle = false, false
+            s:Fire("UNIT_EXITED_VEHICLE", "player")
+            s:Advance(1.5)
+            Check(F:IsGameCameraActive(), label .. "scene outlives vehicle")
+            s:Fire("CINEMATIC_STOP")
+            s:Advance(0.05)
+            movie = true
+            s:Fire("PLAY_MOVIE")
+            s:Advance(2)
+            Check(near(s:Zoom(), 2, 0.01), label .. "movie cancels stale return")
+            movie = false
+            resumed("movie hidden without stop")
+            possess = true
+            s:Fire("UPDATE_POSSESS_BAR")
+            s.camera.zoom = 1
+            s:ExternalSetCVar("cameraDistanceMaxZoomFactor", 1)
+            s:Advance(1)
+            Check(s:Profile().maxZoomFactor == s.maxYards, label .. "temporary cap not saved")
+            possess = false
+            resumed("lost possession event")
+            env.C_ActionBar = nil
+            env.IsVehicleAimAngleAdjustable = function() error("unavailable") end
+            env.HasVehicleActionBar = function() return true end
+            s:Fire("VEHICLE_UPDATE")
+            Check(F:IsGameCameraActive(), label .. "legacy bar despite unavailable aim API")
+            s.camera.zoom = 3
+            s:EnterCombat(); s:Advance(1)
+            env.HasVehicleActionBar = nil
+            s:Fire("VEHICLE_UPDATE"); s:Advance(3)
+            Check(near(s:Zoom(), 30, 0.55), label .. "combat started inside vehicle", s:Zoom())
+            s:LeaveCombat(); s:Advance(8)
+            resumed("combat return ignores gun position")
+            env.CinematicFrame = { IsShown = function() return false end }
+            s:Fire("CINEMATIC_START")
+            s.camera.zoom = 4
+            resumed("lost cinematic stop")
+            SettledInvariants(s, label, { maxZoomFactor = s.maxYards })
+        end
+    end
+end
+
 local BARBER_CASES = {
     { "the player's own zoom comes back", function(sim)
         sim:Wheel(3); sim:Advance(2)
@@ -1492,7 +1581,7 @@ end
 -- =====================================================================
 local started = os.clock()
 local plan = {
-    { "static", RunStatic }, { "load", RunLoad }, { "scenarios", RunScenarios },
+    { "static", RunStatic }, { "modes", RunCameraModes }, { "load", RunLoad }, { "scenarios", RunScenarios },
     { "interactions", RunInteractions }, { "casts", RunCasts }, { "barbershop", RunBarbershop }, { "transitions", RunTransitions }, { "fuzz", RunFuzz },
 }
 for _, step in ipairs(plan) do
