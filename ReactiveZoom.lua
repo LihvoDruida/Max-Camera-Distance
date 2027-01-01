@@ -84,6 +84,8 @@ local passthroughStartZoom = nil
 local lastWatchedZoom = nil
 local watchdogElapsed = 0
 local WATCHDOG_TIMEOUT = 2.0
+-- The client reports first person as 0 or a rounding residue above it (3e-15).
+local FIRST_PERSON_EPSILON = 0.01
 
 -- =====================================================================
 -- Frame timing
@@ -282,6 +284,8 @@ local function HandleWheel(zoomIn, increments)
     watchdog:Show()
 
     local maxZoom = CurrentMaxZoom()
+
+    if currentZoom < FIRST_PERSON_EPSILON then currentZoom = 0 end
 
     if zoomIn then
         if reactiveZoomTarget - increments < 0 then
