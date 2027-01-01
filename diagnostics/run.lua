@@ -1501,6 +1501,40 @@ local function RunScenarios()
 end
 
 -- =====================================================================
+-- compatibility with what the client and the packaged libraries really do
+-- =====================================================================
+local compatCases = {}
+local function CompatCase(name, fn) compatCases[#compatCases + 1] = { name = name, fn = fn } end
+
+CompatCase("settings round trip with AceDB", function(fl, mode, label)
+    local sim = NewSim(fl, { cvarDelivery = mode, aceDB = true })
+    Check(not sim.ns.Database.usingFallbackDB, label .. ": AceDB in use")
+    sim:SetOption("maxZoomFactor", 24); sim:SetOption("autoCombatZoom", true); sim:SetOption("ctxSlider_world", 28)
+    sim.ns.Database.db:SetProfile("Other"); sim:Advance(1)
+    Check(sim:Profile().maxZoomFactor == sim.maxYards, label .. ": new profile starts from defaults")
+    sim.ns.Database.db:SetProfile("Tester - Realm"); sim:Advance(1)
+    local sim2 = NewSim(fl, { cvarDelivery = mode, aceDB = true, savedVariables = sim:Logout() })
+    local db = sim2:Profile()
+    Check(db.maxZoomFactor == 24 and db.autoCombatZoom and db.worldCombatZoomFactor == 28, label .. ": values persist")
+    sim2:RunOption("resetBtn"); sim2:Advance(2)
+    Check(sim2:Profile().maxZoomFactor == sim2.maxYards, label .. ": reset restores defaults")
+    SettledInvariants(sim2, label)
+end)
+
+local function RunCompat()
+    Suite("compat", "Сумісність із клієнтом і бібліотеками пакета (AceDB, Gamepad UI, професії, відлуння CVar)")
+    for _, case in ipairs(compatCases) do
+        for _, fl in ipairs(Emu.FLAVOR_ORDER) do
+            for _, mode in ipairs(DELIVERY) do
+                local label = ("[%s] %s/%s"):format(case.name, fl, mode)
+                local ok, err = pcall(case.fn, fl, mode, label)
+                Check(ok, label .. ": ran to completion", err)
+            end
+        end
+    end
+end
+
+-- =====================================================================
 -- 4. random fuzzing of event/action sequences
 -- =====================================================================
 local ACTIONS = {
@@ -1662,7 +1696,7 @@ end
 -- =====================================================================
 local started = os.clock()
 local plan = {
-    { "static", RunStatic }, { "modes", RunCameraModes }, { "load", RunLoad }, { "scenarios", RunScenarios },
+    { "static", RunStatic }, { "modes", RunCameraModes }, { "load", RunLoad }, { "scenarios", RunScenarios }, { "compat", RunCompat },
     { "interactions", RunInteractions }, { "casts", RunCasts }, { "barbershop", RunBarbershop }, { "transitions", RunTransitions }, { "fuzz", RunFuzz },
 }
 for _, step in ipairs(plan) do

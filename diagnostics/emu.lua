@@ -235,9 +235,18 @@ local function BuildCVars(flavor)
         ShakeStrengthUI = { default = "1" },
         -- Every branch's settings UI has these two (Accessibility, soft target).
         CameraReduceUnexpectedMovement = { default = "0" },
+        -- Controller support is part of every engine.
+        GamePadEnable = { default = "0" },
+        GamePadCameraYawSpeed = { default = "1" },
+        GamePadCameraPitchSpeed = { default = "1" },
+        GamePadFaceMovementMaxAngle = { default = "0" },
+        GamePadFaceMovementMaxAngleCombat = { default = "105" },
         SoftTargetIconGameObject = { default = "0" },
     }
     if modern then
+        -- "Enable Gamepad UI": 0 = mouse and keyboard, 1 = gamepad
+        -- (Enum.InputDeviceInterfaceType). Its name never mentions a gamepad.
+        t.InputDeviceInterfaceStyle = { default = "0" }
         t.ResampleAlwaysSharpen = { default = "0" }
         t.DisableAdvancedFlyingFullScreenEffects = { default = "0" }
         t.DisableAdvancedFlyingVelocityVFX = { default = "0" }
@@ -249,10 +258,6 @@ local function BuildCVars(flavor)
         t.groundEffectDensity = { default = "16" }
         t.groundEffectDist = { default = "70" }
         t.groundEffectFade = { default = "70" }
-        t.GamePadEnable = { default = "0" }
-        t.GamePadCameraYawSpeed = { default = "1" }
-        t.GamePadCameraPitchSpeed = { default = "1" }
-        t.GamePadFaceMovementMaxAngle = { default = "115" }
         t.GamePadCursorPushCamera = { default = "1" }
         t.GamePadTankTurnSpeed = { default = "0" }
     end
@@ -310,7 +315,7 @@ function Emu.New(opts)
     env.debugstack = function() return debug.traceback() end
     env.issecure = function() return false end
     env.securecall = function(fn, ...) if type(fn) == "string" then fn = env[fn] end return pcall(fn, ...) end
-    env.securecallfunction = modern and function(fn, ...) return fn(...) end or nil
+    env.securecallfunction = function(fn, ...) return fn(...) end -- every branch uses it
 
     local function RecordError(msg, where)
         sim.errors[#sim.errors + 1] = { msg = tostring(msg), where = where, trace = debug.traceback("", 2) }
@@ -613,7 +618,6 @@ function Emu.New(opts)
     env.SlashCmdList = {}
     env.GameFontNormal, env.GameFontHighlight, env.GameFontHighlightSmall, env.GameFontNormalLarge = {}, {}, {}, {}
     env.GameFontDisable, env.GameFontNormalSmall, env.ChatFontNormal = {}, {}, {}
-    env.CloseAllWindows = function() return false end
     -- Shown popups by name. The client raises the experimental-camera warning
     -- whenever a test_* CVar is turned on; its Disable button resets them all.
     sim.popups = {}
@@ -893,6 +897,10 @@ function Emu.New(opts)
     env.UnitRace = function() return "Night Elf", "NightElf", 4 end
     env.UnitSex = function() return 3 end
     env.GetRealmName = function() return "Realm" end
+    -- Only the bundled AceDB-3.0 reads these (a packaged copy can be tested).
+    env.UnitNameUnmodified = env.UnitName
+    env.UnitFactionGroup = function() return "Alliance", "Alliance" end
+    env.strlenutf8 = function(s) return #s end
     env.GetLocale = function() return opts.locale or "enUS" end
     env.GetBuildInfo = function() return flavor.version, tostring(flavor.build), "Dec 1 2026", flavor.interface end
     env.WOW_PROJECT_ID = flavor.project
@@ -926,9 +934,34 @@ function Emu.New(opts)
         return 132144, i == W.form, true, spellID
     end
     env.GetShapeshiftFormID = function() return W.form > 0 and W.form or nil end
-    env.CloseAllWindows = function() return false end
-    env.IsRecipeRepeating = modern and function() return false end or nil
+    -- Profession windows (load on demand). Closing one ends its queue:
+    -- TradeSkillFrame_OnHide calls CloseTradeSkill on every Classic client.
+    W.crafting = 0
+    local professionFrames = modern and { "ProfessionsFrame" } or { "TradeSkillFrame", "CraftFrame" }
+    function sim:OpenProfession(name, queue)
+        name = name or professionFrames[1]
+        if not env[name] then
+            sim:NewRegion("Frame", name, env.UIParent)
+            env[name]:Hide()
+            env[name]:SetScript("OnHide", function() W.crafting = 0 end)
+        end
+        env[name]:Show()
+        W.crafting = queue or 0
+    end
+    env.CloseAllWindows = function()
+        local closed = false
+        for _, name in ipairs(professionFrames) do
+            if env[name] and env[name]:IsShown() then env[name]:Hide(); closed = true end
+        end
+        return closed
+    end
+    if modern then
+        env.C_TradeSkillUI = { GetRemainingRecasts = function() return W.crafting end }
+    else
+        env.GetTradeskillRepeatCount = function() return math.max(1, W.crafting) end
+    end
     env.GetCurrentRegion = function() return 3 end
+    env.GetCurrentRegionName = function() return "EU" end
     env.Enum = { PlayerInteractionType = { None = 0, TradePartner = 1, Item = 2, Gossip = 3, QuestGiver = 4,
         Merchant = 5, TaxiNode = 6, Trainer = 7, Banker = 8, AlliedRaceDetailsGiver = 9, GuildBanker = 10,
         Registrar = 11, Vendor = 12, PetitionVendor = 13, GuildTabardVendor = 14, TalentMaster = 15,
@@ -1031,7 +1064,16 @@ function Emu.New(opts)
     end
 
     -- Settings panel (modern clients and current Classic share it)
+    -- Blizzard_SettingsDefinitions_Shared/Gamepad.lua (Retail and Forever)
+    -- registers its camera sliders as proxy settings under their own names.
+    local registeredSettings = modern and {
+        PROXY_GAMEPAD_CAMERA_YAW_SPEED = {}, PROXY_GAMEPAD_CAMERA_PITCH_SPEED = {},
+        PROXY_GAMEPAD_TURN_WITH_CAMERA = {}, PROXY_GAMEPAD_FACE_MOVEMENT_MAX_ANGLE = {},
+        PROXY_GAMEPAD_FACE_MOVEMENT_MAX_ANGLE_COMBAT = {}, GAMEPAD_INTERFACE_TOGGLE = {},
+    } or {}
+    if opts.noGamepadSettings then registeredSettings = {} end
     env.Settings = {
+        GetSetting = function(variable) return registeredSettings[variable] end,
         -- The client re-parents a canvas panel into SettingsPanel's container
         -- when it is displayed, so anything protected inside it makes
         -- Blizzard's own SettingsPanel protected too.
@@ -1329,6 +1371,7 @@ function Emu.New(opts)
 
     -- ------------------------------------------------------------- load
     function sim:LoadAddon()
+        if opts.aceDB then require("acedb_stub").Install(env) end
         local files, problems = Emu.ResolveLoadOrder(flavor.toc)
         self.loadProblems = problems
         self.loadedFiles = {}
@@ -1373,6 +1416,7 @@ function Emu.New(opts)
     end
     function sim:Logout()
         self:Fire("PLAYER_LOGOUT")
+        if opts.aceDB then require("acedb_stub").Logout(env) end
         return env.MaxCameraDistanceDB
     end
     function sim:Profile()
