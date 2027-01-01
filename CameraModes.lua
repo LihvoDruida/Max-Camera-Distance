@@ -32,6 +32,39 @@ local function VehicleCamera()
     end
 end
 
+local function Shown(frame)
+    if frame then return Read(frame.IsShown, frame) end
+end
+
+-- A movie may replace a cinematic without a frame of normal gameplay.
+-- InCinematic alone misses some scenes. Keep independent event latches and
+-- use frame visibility to recover from a skipped ending or a reload.
+function Modes:Scene(event, now)
+    if event == "PLAYER_ENTERING_WORLD" then
+        self.movie, self.cinematic = nil, nil
+    elseif event == "CINEMATIC_START" then
+        self.cinematic = now
+    elseif event == "CINEMATIC_STOP" then
+        self.cinematic = nil
+    elseif event == "PLAY_MOVIE" then
+        self.movie = now
+    elseif event == "STOP_MOVIE" then
+        self.movie = nil
+    end
+    local movie = Shown(_G.MovieFrame)
+    local cinematic = Shown(_G.CinematicFrame)
+    local playing = Read(_G.InCinematic)
+    -- Give the UI time to appear. A movie can finish simply by hiding
+    -- MovieFrame. Older clients may have neither a frame nor a stop event.
+    if self.movie and now - self.movie > 1 and not movie then self.movie = nil end
+    if self.cinematic and now - self.cinematic > 1 and not playing
+        and (cinematic == false or (cinematic == nil and playing == false)) then
+        self.cinematic = nil
+    end
+    if self.movie or movie then return "movie" end
+    if self.cinematic or cinematic or playing then return "cinematic" end
+end
+
 local poll
 function Modes:Refresh(event)
     local now = GetTime()
@@ -41,7 +74,7 @@ function Modes:Refresh(event)
     elseif event == "UNIT_EXITED_VEHICLE" or event == "PLAYER_ENTERING_WORLD" then
         self.entering = nil
     end
-    local reason = VehicleCamera()
+    local reason = self:Scene(event, now) or VehicleCamera()
     if not reason and self.entering and now < self.entering then reason = "boarding" end
     self.reason = reason
     local F = ns.Functions
