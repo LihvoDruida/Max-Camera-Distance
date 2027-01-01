@@ -1605,9 +1605,59 @@ CompatCase("Forever gamepad mode follows Enable Gamepad UI", function(fl, mode, 
     Check(pad:IsActive(), label .. ": active with the gamepad interface")
     sim:SetOption("gamePadEnableShoulderOutOfCombat", true); sim:SetOption("gamePadEnableShoulderInCombat", true); sim:Advance(1)
     Check((sim:GetCVarNumber("test_cameraOverShoulder") or 0) ~= 0, label .. ": shoulder camera runs")
+    -- The game pins this one with a temporary value; the saved one stays.
+    local centered = sim.cvars.CameraKeepCharacterCentered
+    Check(sim:GetCVarNumber("CameraKeepCharacterCentered") == 0 and centered.value == "1", label .. ": only the temporary value is replaced",
+        tostring(centered.temp) .. " / " .. tostring(centered.value))
     sim:ExternalSetCVar("InputDeviceInterfaceStyle", 0); sim:Advance(1)
+    Check(sim:GetCVarNumber("CameraKeepCharacterCentered") == 1, label .. ": the player's centering is back")
     Check(not pad:IsActive() and sim:GetCVarNumber("test_cameraOverShoulder") == 0, label .. ": all off again")
     CheckClean(sim, label)
+end)
+
+-- Public test builds, and Forever picking the Mainline TOC (Blizzard's own
+-- addons have no _Camelot.toc there).
+CompatCase("test builds and alternative TOC files", function(fl, mode, label)
+    local variants = ({
+        retail = { { version = "12.2.0", interface = 120200 } },
+        forever = { { version = "1.60.2", interface = 16002 }, { toc = "Max_Camera_Distance_Mainline.toc" },
+            { version = "1.60.2", interface = 16002, toc = "Max_Camera_Distance.toc" } },
+    })[fl] or { { toc = "Max_Camera_Distance_Classic.toc" } }
+    for _, client in ipairs(variants) do
+        local l = ("%s %s %s"):format(label, client.version or "", client.toc or "")
+        local sim = NewSim(fl, { cvarDelivery = mode, client = client, restricted = Emu.FLAVORS[fl].modern })
+        local C = sim.ns.Compat
+        Check((C.IS_FOREVER and true or false) == (fl == "forever") and (C.IS_RETAIL and true or false) == (fl == "retail"), l .. ": product recognised", C.CLIENT_TAG)
+        local toc = Emu.ReadFile(ROOT .. "/" .. sim.flavor.toc):match("## Interface: ([^\r\n]+)")
+        Check((", " .. toc .. ","):find(", " .. sim.flavor.interface .. ",", 1, true) ~= nil, l .. ": not out of date", toc)
+        Check((C.GetRegionSupport().interfaceStatus or ""):find("^official") ~= nil, l .. ": build is listed", C.GetRegionSupport().status)
+        sim:SetOption("autoCombatZoom", true); sim:SetOption("ctxSlider_world", 30); sim:SetOption("combatMinZoom", 15); sim:Advance(2)
+        sim:EnterCombat(); sim:Advance(3)
+        Check(near(sim:Zoom(), 30, 0.3), l .. ": combat zoom works")
+        sim:LeaveCombat(); sim:Advance(8); SettledInvariants(sim, l)
+    end
+end)
+
+CompatCase("every slider can hold its default", function(fl, mode, label)
+    local sim = NewSim(fl, { cvarDelivery = mode })
+    sim:FindOption("maxZoomFactor")
+    local bad = {}
+    local function walk(group)
+        for key, o in pairs(group.args or {}) do
+            -- The Normal Distance starts at the client's own 28.5 yards.
+            if o.type == "range" and key ~= "combatMinZoom" then
+                local ok, value = pcall(o.get, { key })
+                local steps = ok and type(value) == "number" and (value - o.min) / o.step
+                if steps and (math.abs(steps - math.floor(steps + 0.5)) > 0.001 or value < o.min or value > o.max) then
+                    bad[#bad + 1] = ("%s=%s (min %s step %s)"):format(key, value, o.min, o.step)
+                end
+            end
+            walk(o)
+        end
+    end
+    walk(sim.ns.Config.options)
+    table.sort(bad)
+    Check(#bad == 0, label .. ": defaults lie on the slider's steps", table.concat(bad, "; "))
 end)
 
 CompatCase("controls of the game's Gamepad page are left to it", function(fl, mode, label)
@@ -1740,6 +1790,87 @@ local function RunCompat()
                 local label = ("[%s] %s/%s"):format(case.name, fl, mode)
                 local ok, err = pcall(case.fn, fl, mode, label)
                 Check(ok, label .. ": ran to completion", err)
+            end
+        end
+    end
+end
+
+-- =====================================================================
+-- settings window geometry: every page, language, client and layout
+-- =====================================================================
+local Layout = require("layout")
+local function LayoutProblems(layout, ui)
+    local found, seen = {}, {}
+    local function report(kind, f, detail)
+        local text = tostring(f._text or f._type):gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", ""):sub(1, 60)
+        local key = kind .. text
+        if not seen[key] then seen[key] = true; found[#found + 1] = ("%s: %q %s"):format(kind, text, detail or "") end
+    end
+    local texts = {}
+    for _, item in ipairs(layout:Collect(ui.window)) do
+        local f, r = item.f, item.rect
+        if item.kind == "text" and (f._text or "") ~= "" and not r.unplaced then
+            local size, widest = layout:FontSize(f), 0
+            for _, line in ipairs((layout:Lines(f))) do widest = math.max(widest, Layout.TextWidth(line, size)) end
+            if widest > r.r - r.l + 0.5 then report("wider than its column", f, ("%.0f > %.0f"):format(widest, r.r - r.l)) end
+            local p = layout:Rect(f._parent)
+            local height = layout:TextHeight(f)
+            local top = f._args.SetJustifyV and f._args.SetJustifyV[1] == "TOP" and r.t or (r.t + r.b - height) / 2
+            if r.l < p.l - 0.5 or r.r > p.r + 0.5 then report("sticks out sideways", f, ("%.0f..%.0f of %.0f..%.0f"):format(r.l, r.r, p.l, p.r)) end
+            if top < p.t - 0.5 or top + height > p.b + 0.5 then
+                report("sticks out vertically", f, ("%.0f..%.0f of %.0f..%.0f"):format(top, top + height, p.t, p.b))
+            end
+            texts[f._parent] = texts[f._parent] or {}
+            local list = texts[f._parent]
+            local mine = { f = f, l = r.l, r = math.min(r.r, r.l + widest), t = top, b = top + height }
+            if f._args.SetJustifyH and f._args.SetJustifyH[1] ~= "LEFT" then mine.l, mine.r = r.r - widest, r.r end
+            for _, o in ipairs(list) do
+                if mine.l < o.r - 1 and o.l < mine.r - 1 and mine.t < o.b - 1 and o.t < mine.b - 1 then
+                    report("overlaps another text", f, ("%q"):format(tostring(o.f._text):sub(1, 40)))
+                end
+            end
+            -- A title must not run under the row's own control.
+            for c in pairs(f._parent._children) do
+                if c._shown and (c._type == "Slider" or c._type == "EditBox" or c._type == "CheckButton" or c._args.SetBackdrop) then
+                    local q = layout:Rect(c)
+                    if mine.l < q.r - 1 and q.l < mine.r - 1 and mine.t < q.b - 1 and q.t < mine.b - 1 then
+                        report("runs under a control", f, c._type)
+                    end
+                end
+            end
+            list[#list + 1] = mine
+        end
+    end
+    return found
+end
+
+local function RunLayout()
+    Suite("layout", "Верстка вікна налаштувань: кожна сторінка × мова × клієнт × окреме вікно й панель гри")
+    for _, fl in ipairs(Emu.FLAVOR_ORDER) do
+        for _, language in ipairs({ "enUS", "ukUA", "deDE", "frFR", "zhCN" }) do
+            for _, mode in ipairs({ "standalone", "embedded" }) do
+                local sim = Emu.New({ flavor = fl, locale = language, cvars = { InputDeviceInterfaceStyle = "1" } })
+                local layout = Layout.New(sim, mode == "embedded" and 680 or 1365, mode == "embedded" and 580 or 768)
+                sim:Login({ settle = 1 })
+                local db = sim:Profile()
+                db.autoCombatZoom, db.autoMountZoom, db.normalZoomPreset, db.mountZoomPreset = true, true, "balanced", "far"
+                db.dungeonCombatPreset, db.manualMaxPreset = "close", "client_default"
+                local ui = sim.ns.SettingsWindow
+                if mode == "embedded" then sim.env.Settings.OpenToCategory(1) else sim:Slash("config") end
+                sim:Advance(0.2)
+                for _, page in ipairs(ui.pages) do
+                    ui:SelectPage(page.key); sim:Advance(1.1)
+                    local problems, guard = {}, 0
+                    repeat -- a whole page, screen by screen
+                        for _, text in ipairs(LayoutProblems(layout, ui)) do problems[#problems + 1] = text end
+                        local at = ui.scroll:GetVerticalScroll()
+                        ui.scroll:SetVerticalScroll(math.min(at + ui.scroll:GetHeight() * 0.9, ui.scroll:GetVerticalScrollRange()))
+                        guard = guard + 1
+                    until ui.scroll:GetVerticalScroll() <= at + 0.5 or guard > 30
+                    Check(#problems == 0, ("%s/%s/%s: page %s"):format(fl, language, mode, page.key),
+                        table.concat(problems, "\n", 1, math.min(4, #problems)))
+                end
+                Check(#sim.errors == 0, ("%s/%s/%s: no Lua errors"):format(fl, language, mode), describeErrors(sim))
             end
         end
     end
@@ -1907,7 +2038,7 @@ end
 -- =====================================================================
 local started = os.clock()
 local plan = {
-    { "static", RunStatic }, { "modes", RunCameraModes }, { "load", RunLoad }, { "scenarios", RunScenarios }, { "compat", RunCompat },
+    { "static", RunStatic }, { "modes", RunCameraModes }, { "load", RunLoad }, { "scenarios", RunScenarios }, { "compat", RunCompat }, { "layout", RunLayout },
     { "interactions", RunInteractions }, { "casts", RunCasts }, { "barbershop", RunBarbershop }, { "transitions", RunTransitions }, { "fuzz", RunFuzz },
 }
 for _, step in ipairs(plan) do

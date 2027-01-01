@@ -33,12 +33,12 @@ local ROOT = (arg and arg[0] and arg[0]:match("^(.*)/diagnostics/")) or "."
 Emu.ROOT = ROOT
 
 Emu.FLAVORS = {
-    retail  = { version = "12.1.7", build = 71423, interface = 120107, project = 1,  toc = "Max_Camera_Distance_Mainline.toc", modern = true },
+    retail  = { version = "12.1.7", build = 71586, interface = 120107, project = 1,  toc = "Max_Camera_Distance_Mainline.toc", modern = true },
     era     = { version = "1.15.9", build = 65000, interface = 11509,  project = 2,  toc = "Max_Camera_Distance_Vanilla.toc" },
     tbc     = { version = "2.5.6",  build = 65000, interface = 20506,  project = 5,  toc = "Max_Camera_Distance_TBC.toc" },
     titan   = { version = "3.80.2", build = 65000, interface = 38002,  project = 11, toc = "Max_Camera_Distance_Wrath.toc" },
     mists   = { version = "5.5.4",  build = 65000, interface = 50504,  project = 19, toc = "Max_Camera_Distance_Mists.toc" },
-    forever = { version = "1.60.1", build = 65000, interface = 16001,  project = 18, toc = "Max_Camera_Distance_Camelot.toc", modern = true, forever = true },
+    forever = { version = "1.60.1", build = 71619, interface = 16001,  project = 18, toc = "Max_Camera_Distance_Camelot.toc", modern = true, forever = true },
 }
 Emu.FLAVOR_ORDER = { "retail", "era", "tbc", "titan", "mists", "forever" }
 
@@ -271,6 +271,10 @@ function Emu.New(opts)
     opts = opts or {}
     local flavorKey = opts.flavor or "retail"
     local flavor = assert(Emu.FLAVORS[flavorKey], "unknown flavor " .. tostring(flavorKey))
+    if opts.client then -- another build of the same product: a PTR, another TOC
+        local base = flavor
+        flavor = setmetatable(opts.client, { __index = base })
+    end
     local modern = flavor.modern and true or false
     local ratio = modern and 15 or 12.5
     local maxYards = modern and 39 or 50
@@ -426,11 +430,13 @@ function Emu.New(opts)
     function impl:SetSize(w, h) self._w, self._h = w, h end
     function impl:SetWidth(w) self._w = w end
     function impl:SetHeight(h) self._h = h end
-    function impl:GetWidth() return self._w or 100 end
-    function impl:GetHeight() return self._h or 100 end
+    -- With sim.layout (diagnostics/layout.lua) geometry is real: anchors are
+    -- resolved and text is measured. Without it every size is a constant.
+    function impl:GetWidth() if sim.layout then return sim.layout:Width(self) end return self._w or 100 end
+    function impl:GetHeight() if sim.layout then return sim.layout:Height(self) end return self._h or 100 end
     function impl:GetSize() return self:GetWidth(), self:GetHeight() end
-    function impl:GetTop() return 500 end
-    function impl:GetBottom() return 0 end
+    function impl:GetTop() if sim.layout then return -(sim.layout:Rect(self).t) end return 500 end
+    function impl:GetBottom() if sim.layout then return -(sim.layout:Rect(self).b) end return 0 end
     function impl:GetLeft() return 0 end
     function impl:GetRight() return 500 end
     function impl:GetCenter() return 250, 250 end
@@ -441,7 +447,7 @@ function Emu.New(opts)
     function impl:GetEffectiveScale() return self._scale or 1 end
     function impl:IsProtected() return IsProtected(self), self._explicitProtected or false end
     function impl:IsForbidden() return false end
-    function impl:GetStringHeight() return 14 end
+    function impl:GetStringHeight() if sim.layout then return sim.layout:TextHeight(self) end return 14 end
     function impl:GetStringWidth() return 50 end
     function impl:SetText(t)
         local old = self._text
@@ -452,8 +458,16 @@ function Emu.New(opts)
         end
     end
     function impl:GetText() return self._text or "" end
-    function impl:CreateTexture(name) return sim:NewRegion("Texture", name, self) end
-    function impl:CreateFontString(name) return sim:NewRegion("FontString", name, self) end
+    function impl:CreateTexture(name, layer)
+        local r = sim:NewRegion("Texture", name, self)
+        r._layer = layer or "ARTWORK"
+        return r
+    end
+    function impl:CreateFontString(name, layer)
+        local r = sim:NewRegion("FontString", name, self)
+        r._layer = layer or "ARTWORK"
+        return r
+    end
     function impl:RegisterEvent(e)
         if type(e) ~= "string" or not (COMMON_EVENTS[e] or (modern and MODERN_EVENTS[e])) then
             error(("Frame:RegisterEvent(): Attempt to register unknown event \"%s\""):format(tostring(e)), 2)
@@ -508,7 +522,10 @@ function Emu.New(opts)
         if self._scripts.OnVerticalScroll then sim:Call(self._scripts.OnVerticalScroll, self, v) end
     end
     function impl:GetVerticalScroll() return self._vscroll or 0 end
-    function impl:GetVerticalScrollRange() return 2000 end
+    function impl:GetVerticalScrollRange()
+        if sim.layout and self._scrollChild then return math.max(0, self._scrollChild:GetHeight() - self:GetHeight()) end
+        return 2000
+    end
     function impl:HasFocus() return self._focus end
     function impl:SetFocus() self._focus = true end
     function impl:ClearFocus() self._focus = false end
@@ -526,7 +543,9 @@ function Emu.New(opts)
     FrameMT.__index = function(self, key)
         local methods = rawget(self, "_methods")
         if methods and methods[key] then
-            local fn = impl[key] or noop
+            -- Methods without behaviour here still leave their arguments behind
+            -- (colours, fonts, justification) for the layout and the renderer.
+            local fn = impl[key] or function(obj, ...) obj._args[key] = { ... } end
             return function(obj, ...)
                 if obj ~= self then
                     violation("widget-call", ("%s:%s called with a foreign self"):format(self._type, key))
@@ -554,8 +573,11 @@ function Emu.New(opts)
     -- stored raw; method lookups go through __index above. To catch calls of
     -- unknown methods we wrap: an unknown method resolves to nil and the call
     -- raises "attempt to call method", which is recorded by the caller.
+    local regionSeq = 0
     function sim:NewRegion(kind, name, parent, template)
+        regionSeq = regionSeq + 1
         local obj = setmetatable({
+            _seq = regionSeq, _args = {},
             _type = kind, _name = name, _parent = nil, _children = {}, _shown = kind ~= "Frame" or true,
             _points = {}, _scripts = {}, _events = {}, _eventOrder = {}, _attrs = {},
             _methods = methodSet(kind, template), _template = template,
@@ -670,7 +692,8 @@ function Emu.New(opts)
     local function GetCVarRaw(name)
         if IsSecretObj(name) then error("attempted to use a secret value", 2) end
         local spec = type(name) == "string" and cvarIndex[name:lower()]
-        return spec and spec.value or nil
+        -- A temporary value hides the saved one until it is removed.
+        return spec and (spec.temp or spec.value) or nil
     end
     local function SetCVarRaw(name, value, internalSource)
         if type(name) ~= "string" then error("SetCVar: bad name", 2) end
@@ -691,7 +714,8 @@ function Emu.New(opts)
         if old ~= str and spec.name:sub(1, 5) == "test_" and str ~= spec.default then
             env.StaticPopup_Show("EXPERIMENTAL_CVAR_WARNING")
         end
-        if old ~= str then
+        if spec.name == "InputDeviceInterfaceStyle" and sim.cvarsLoaded then sim:ApplyInterfaceStyle() end
+        if old ~= str and not spec.temp then
             if sim.cvarDelivery == "sync" then
                 sim:Fire("CVAR_UPDATE", spec.name, str)
             else
@@ -716,6 +740,28 @@ function Emu.New(opts)
     }
     if modern then
         env.C_CVar.AreCVarsLoaded = function() return sim.cvarsLoaded end
+        local function setTemp(name, value)
+            local spec = cvarIndex[name:lower()]
+            if not spec then return false end
+            local old = spec.temp or spec.value
+            spec.temp = value ~= nil and fmtValue(value) or nil
+            local new = spec.temp or spec.value
+            if old ~= new then
+                if sim.cvarDelivery == "sync" then sim:Fire("CVAR_UPDATE", spec.name, new)
+                else deferredCVarEvents[#deferredCVarEvents + 1] = { spec.name, new } end
+            end
+            return true
+        end
+        env.C_CVar.SetTempCVar = function(name, value) return setTemp(name, value) end
+        env.C_CVar.RemoveTempCVar = function(name) return setTemp(name, nil) end
+    end
+    -- Blizzard_Gamepad/Core.lua: the gamepad interface pins these with
+    -- temporary values, which a plain SetCVar does not replace.
+    function sim:ApplyInterfaceStyle()
+        if not modern then return end
+        local pad = cvarIndex.inputdeviceinterfacestyle.value == "1"
+        env.C_CVar.SetTempCVar("CameraReduceUnexpectedMovement", pad and "0" or nil)
+        env.C_CVar.SetTempCVar("CameraKeepCharacterCentered", pad and "1" or nil)
     end
     sim.cvarsLoaded = false
     function sim:GetCVarNumber(name) return tonumber(GetCVarRaw(name)) end
@@ -1406,6 +1452,7 @@ function Emu.New(opts)
         self:LoadAddon()
         self:Fire("ADDON_LOADED", "Max_Camera_Distance")
         self.cvarsLoaded = true
+        self:ApplyInterfaceStyle()
         self:Fire("VARIABLES_LOADED")
         self:Fire("PLAYER_LOGIN")
         if o.combat then W.inCombat = true; W.lockdown = true end
