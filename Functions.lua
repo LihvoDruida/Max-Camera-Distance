@@ -3836,7 +3836,9 @@ function Functions:UpdateSmartZoomState(event)
     if Functions.IsCalmState(newState) and newState == currentZoomState
         and pendingReturnInfo and event ~= "manual_update" and not afkCamera.exiting
         and pendingReturnInfo.target == targetYards
-        and GetPendingReturnRemaining() > 0 then
+        -- Due in this very frame still counts: its timer runs next and moves
+        -- the camera. Repairing the cap first made the camera jump.
+        and (GetTime and GetTime() or 0) - pendingReturnInfo.fireAt < 1 then
         NotifyConfigChanged(newState, targetYards)
         return
     end
@@ -5183,6 +5185,9 @@ function Functions:PrintRuntimeStatus()
             (shoulderHandlerFrame.interval or SHOULDER.UPDATE_INTERVAL) * 1000))
     end
 
+    for name, entry in pairs(self._reassert) do
+        if entry.told then self:SendMessage(" - conflict: another addon keeps changing " .. name) end
+    end
     self:PrintGamePadStatus()
     if IS_FOREVER then
         self:SendMessage(" - Forever fog: managed=" .. FormatBool(db and db.foreverFogOverride) .. ", volumeFog=" .. FormatCVar("volumeFog") .. ", interior=" .. FormatCVar("volumeFogInterior") .. ", level=" .. FormatCVar("volumeFogLevel"))
@@ -5355,6 +5360,7 @@ function Functions:ApplyManagedCVars()
     if not db then return end
 
     SanitizeRuntimeProfile(db)
+    self._managedApplied = true
 
     UpdateCVar("cameraDistanceMoveSpeed", db.moveViewDistance)
 
@@ -5370,7 +5376,10 @@ function Functions:ApplyManagedCVars()
             reduceUnexpectedMovement = 0
         end
     end
-    UpdateCVar("cameraReduceUnexpectedMovement", reduceUnexpectedMovement)
+    -- In the gamepad interface the game pins this one; a write cannot show.
+    if not (guard and guard.IsPinnedByGamepad and guard:IsPinnedByGamepad()) then
+        UpdateCVar("cameraReduceUnexpectedMovement", reduceUnexpectedMovement)
+    end
 
     UpdateCVar("cameraYawMoveSpeed", db.cameraYawMoveSpeed)
     UpdateCVar("cameraPitchMoveSpeed", db.cameraPitchMoveSpeed)
@@ -5468,6 +5477,45 @@ function Functions:ConsumeInternalCVarEcho(key, value)
     return false
 end
 
+-- Another addon can insist on its own value just as this one does. Where
+-- CVAR_UPDATE arrives a frame later the two answered each other on every frame
+-- for the whole session. After a burst this side gives way for a while and says
+-- so once; ordinary passes still apply the setting.
+Functions.REASSERT_LIMIT, Functions.REASSERT_WINDOW, Functions.REASSERT_PAUSE = 8, 3, 30
+Functions._reassert = {}
+function Functions:MayReassert(cvarName)
+    local now = GetTime and GetTime() or 0
+    local key = strlower(tostring(cvarName))
+    local entry = self._reassert[key]
+    if not entry then
+        entry = { since = now, count = 0 }
+        self._reassert[key] = entry
+    end
+    if entry.pausedUntil then
+        if now < entry.pausedUntil then return false end
+        entry.pausedUntil, entry.since, entry.count = nil, now, 0
+    end
+    if now - entry.since > self.REASSERT_WINDOW then entry.since, entry.count = now, 0 end
+    entry.count = entry.count + 1
+    if entry.count <= self.REASSERT_LIMIT then return true end
+    entry.pausedUntil = now + self.REASSERT_PAUSE
+    if not entry.told then
+        entry.told = true
+        self:SendMessage(string.format(L["MSG_CVAR_CONFLICT"], tostring(cvarName)))
+    end
+    return false
+end
+
+-- Settings the game's own menus offer too (mouse look speed, collision...).
+-- A change made there is the player's choice: it used to be reverted on the
+-- spot. Values reported while the client is still loading are not a choice.
+function Functions:AdoptClientValue(db, key, value)
+    if value == nil or not self._managedApplied or self:IsGameCameraActive() then return end
+    if db[key] == value then return end
+    db[key] = value
+    NotifyConfigChanged()
+end
+
 function Functions:OnCVarUpdate(_, cvarName, value)
     if isInternalUpdate then return end
 
@@ -5519,7 +5567,8 @@ function Functions:OnCVarUpdate(_, cvarName, value)
             local expectedNormalized = NormalizeManagedCVarValue(cvarName, expected, db)
             local epsilon = (cvarName == "cameraDistanceMax") and 0.1 or 0.01
 
-            if normalizedValue == nil or math_abs(numValue - expectedNormalized) > epsilon then
+            if (normalizedValue == nil or math_abs(numValue - expectedNormalized) > epsilon)
+                and Functions:MayReassert(cvarName) then
                 UpdateCVar(cvarName, expectedNormalized)
             end
             return
@@ -5553,7 +5602,7 @@ function Functions:OnCVarUpdate(_, cvarName, value)
         -- the user gets when switching the preset back to "Manual".
         if GetDistancePresetId(db, "maxZoomFactor") ~= "manual" then
             local presetYards = GetDistanceValue(db, "maxZoomFactor")
-            if presetYards and yards and math_abs(presetYards - yards) > 0.1 then
+            if presetYards and yards and math_abs(presetYards - yards) > 0.1 and Functions:MayReassert(cvarName) then
                 UpdateCVar(cvarName, (cvarName == "cameraDistanceMax") and presetYards or (presetYards / CONVERSION_RATIO))
             end
             return
@@ -5564,26 +5613,11 @@ function Functions:OnCVarUpdate(_, cvarName, value)
             Functions:logMessage("info", string.format("DB synced from CVar: %s -> %.1f yards", tostring(value), yards))
         end
     elseif cvarName == "cameraDistanceMoveSpeed" then
-        local desired = NormalizeManagedCVarValue(cvarName, db.moveViewDistance, db)
-        if normalizedValue == nil or math_abs(numValue - desired) > 0.005 then
-            UpdateCVar(cvarName, desired)
-            return
-        end
-        db.moveViewDistance = desired
+        Functions:AdoptClientValue(db, "moveViewDistance", normalizedValue)
     elseif cvarName == "cameraYawMoveSpeed" then
-        local desired = NormalizeManagedCVarValue(cvarName, db.cameraYawMoveSpeed, db)
-        if normalizedValue == nil or math_abs(numValue - desired) > 0.005 then
-            UpdateCVar(cvarName, desired)
-            return
-        end
-        db.cameraYawMoveSpeed = desired
+        Functions:AdoptClientValue(db, "cameraYawMoveSpeed", normalizedValue)
     elseif cvarName == "cameraPitchMoveSpeed" then
-        local desired = NormalizeManagedCVarValue(cvarName, db.cameraPitchMoveSpeed, db)
-        if normalizedValue == nil or math_abs(numValue - desired) > 0.005 then
-            UpdateCVar(cvarName, desired)
-            return
-        end
-        db.cameraPitchMoveSpeed = desired
+        Functions:AdoptClientValue(db, "cameraPitchMoveSpeed", normalizedValue)
     elseif cvarName == "cameraReduceUnexpectedMovement" then
         -- Let CVarGuard own conflict resolution. In particular, do not call the
         -- generic UpdateCVar path from this event: on Forever CVAR_UPDATE may be
@@ -5598,26 +5632,11 @@ function Functions:OnCVarUpdate(_, cvarName, value)
         -- LibCamera owns temporary cameraZoomSpeed transitions and restores the previous value.
         return
     elseif cvarName == "cameraIndirectVisibility" then
-        local desired = db.cameraIndirectVisibility and 1 or 0
-        if numValue ~= desired then
-            UpdateCVar(cvarName, desired)
-            return
-        end
-        db.cameraIndirectVisibility = (desired == 1)
+        Functions:AdoptClientValue(db, "cameraIndirectVisibility", numValue == 1)
     elseif cvarName == "cameraIndirectOffset" then
-        local desired = NormalizeManagedCVarValue(cvarName, db.cameraIndirectOffset, db)
-        if normalizedValue == nil or math_abs(numValue - desired) > 0.005 then
-            UpdateCVar(cvarName, desired)
-            return
-        end
-        db.cameraIndirectOffset = desired
+        Functions:AdoptClientValue(db, "cameraIndirectOffset", normalizedValue)
     elseif cvarName == "occludedSilhouettePlayer" then
-        local desired = db.occludedSilhouettePlayer and 1 or 0
-        if numValue ~= desired then
-            UpdateCVar(cvarName, desired)
-            return
-        end
-        db.occludedSilhouettePlayer = (desired == 1)
+        Functions:AdoptClientValue(db, "occludedSilhouettePlayer", numValue == 1)
     elseif cvarName == "resampleAlwaysSharpen" then
         local desired = Functions.GetSharpenDesired(db)
         if desired == nil then
@@ -5627,7 +5646,7 @@ function Functions:OnCVarUpdate(_, cvarName, value)
             return
         end
         if numValue ~= desired then
-            UpdateCVar(cvarName, desired)
+            if Functions:MayReassert(cvarName) then UpdateCVar(cvarName, desired) end
             return
         end
         db.resampleAlwaysSharpen = (desired == 1)
@@ -5640,7 +5659,7 @@ function Functions:OnCVarUpdate(_, cvarName, value)
             return
         end
         if numValue ~= desired then
-            UpdateCVar(cvarName, desired)
+            if Functions:MayReassert(cvarName) then UpdateCVar(cvarName, desired) end
             return
         end
         db.softTargetInteract = (desired == 1)
@@ -5678,7 +5697,7 @@ function Functions:OnCVarUpdate(_, cvarName, value)
         if guard and guard.OnExternalCVarSet then
             guard:OnExternalCVarSet(cvarName, value)
         end
-        Functions:UpdateActionCam()
+        if Functions:MayReassert(cvarName) then Functions:UpdateActionCam() end
         return
     end
 end

@@ -131,10 +131,19 @@ end
 -- never ran there - on Forever the only mode it exists in. Replace the
 -- temporary value instead; the player's saved one is not touched, and the game
 -- drops the temporary one itself when the interface changes back.
+function CVarGuard:IsPinnedByGamepad()
+    return SafeGetCVar("InputDeviceInterfaceStyle") == 1
+end
+
+-- False once another addon has kept undoing this write for a while.
+local function MayReassert(name)
+    return not (ns.Functions and ns.Functions.MayReassert) or ns.Functions:MayReassert(name)
+end
+
 local function WriteTemporary(name, value)
     if name ~= "CameraKeepCharacterCentered" and name ~= "cameraReduceUnexpectedMovement" then return false end
     if not (C_CVar and type(C_CVar.SetTempCVar) == "function") then return false end
-    if SafeGetCVar("InputDeviceInterfaceStyle") ~= 1 then return false end
+    if not CVarGuard:IsPinnedByGamepad() then return false end
     if not pcall(C_CVar.SetTempCVar, name, tostring(value)) then return false end
     return SafeGetCVar(name) == tonumber(value)
 end
@@ -565,7 +574,7 @@ function CVarGuard:OnExternalCVarSet(cvar, value)
             -- CVar here: Forever may deliver this event before the outer SetCVar
             -- commits, so GetCVar can still expose the previous value.
             savedUserValues.CameraKeepCharacterCentered = 1
-            if self:ShouldBlockKeepCentered() then
+            if self:ShouldBlockKeepCentered() and MayReassert(cvar) then
                 if SetManagedCVar("CameraKeepCharacterCentered", 0) then
                     debugCounters.preventedExternalCvars = debugCounters.preventedExternalCvars + 1
                 end
@@ -580,11 +589,15 @@ function CVarGuard:OnExternalCVarSet(cvar, value)
     end
 
     if cvar == "cameraReduceUnexpectedMovement" then
+        -- The gamepad interface pins this CVar with a value of its own; that
+        -- is not the player switching the option off.
+        if self:IsPinnedByGamepad() then return end
         local num = tonumber(value)
 
         if num == 1 or value == true or value == "true" then
             savedUserValues.cameraReduceUnexpectedMovement = 1
             if self:ShouldBlockReduceUnexpectedMovement() then
+                if not MayReassert(cvar) then return end
                 if SetManagedCVar("cameraReduceUnexpectedMovement", 0) then
                     debugCounters.preventedExternalCvars = debugCounters.preventedExternalCvars + 1
                 end
