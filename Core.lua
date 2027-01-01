@@ -491,6 +491,7 @@ local function ApplySpecProfile()
     end
 end
 eventHandlers.PLAYER_ENTERING_WORLD = function(event, isLogin, isReload)
+    ns.CameraModes:Refresh(event)
     -- Seed the personal combat fallback (a /reload can happen mid-fight).
     if type(InCombatLockdown) == "function" then
         local ok, locked = pcall(InCombatLockdown)
@@ -660,6 +661,7 @@ end
 
 local function OnPlayerVehicleStateChanged(event, unit)
     if unit ~= "player" then return end
+    ns.CameraModes:Refresh(event)
     InvalidateMountCache()
     InvalidateRuntimeCaches()
     RequestShoulderRefresh()
@@ -686,8 +688,21 @@ eventHandlers.LOADING_SCREEN_DISABLED = function()
         SafeCall(ns.Functions.ScheduleStabilizedUpdate, "ScheduleStabilizedUpdate", ns.Functions, { 0, 0.10, 0.35, 0.75 }, true, "world_refresh")
     end
 end
-eventHandlers.PLAYER_CONTROL_GAINED = WorldRefresh
-eventHandlers.PLAYER_CONTROL_LOST = WorldRefresh
+local function OnControlChanged(event)
+    ns.CameraModes:Refresh(event)
+    WorldRefresh(event)
+end
+eventHandlers.PLAYER_CONTROL_GAINED = OnControlChanged
+eventHandlers.PLAYER_CONTROL_LOST = OnControlChanged
+local function CheckCameraMode(event)
+    ns.CameraModes:Refresh(event)
+end
+eventHandlers.UPDATE_VEHICLE_ACTIONBAR = CheckCameraMode
+eventHandlers.UPDATE_OVERRIDE_ACTIONBAR = CheckCameraMode
+eventHandlers.UPDATE_POSSESS_BAR = CheckCameraMode
+eventHandlers.VEHICLE_UPDATE = CheckCameraMode
+eventHandlers.VEHICLE_ANGLE_SHOW = CheckCameraMode
+eventHandlers.VEHICLE_ANGLE_HIDE = CheckCameraMode
 -- The threat trigger used to be re-read only when some other event queued a
 -- camera pass. Threat does not touch the group cache.
 eventHandlers.UNIT_THREAT_SITUATION_UPDATE = function(event, unit)
