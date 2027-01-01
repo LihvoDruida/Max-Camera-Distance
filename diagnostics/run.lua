@@ -1699,6 +1699,17 @@ CompatCase("reactive zoom treats the client's rounding residue as first person",
     sim:Advance(1); SettledInvariants(sim, label)
 end)
 
+CompatCase("settings search ignores letter case in every language", function(fl, mode, label)
+    if mode ~= "sync" then return end
+    for _, case in ipairs({ { "deDE", "ü", "Ü" }, { "frFR", "é", "É" }, { "ukUA", "камера", "КАМЕРА" } }) do
+        local sim = NewSim(fl, { locale = case[1] })
+        sim:Slash("config"); sim:Advance(0.2)
+        local ui = sim.ns.SettingsWindow
+        local a, b = #ui:CollectRows("overview", case[2]), #ui:CollectRows("overview", case[3])
+        Check(a > 0 and a == b, ("%s %s: %s = %s"):format(label, case[1], case[2], case[3]), a .. " vs " .. b)
+    end
+end)
+
 local function RunCompat()
     Suite("compat", "Сумісність із клієнтом і бібліотеками пакета (AceDB, Gamepad UI, професії, відлуння CVar)")
     for _, case in ipairs(compatCases) do
