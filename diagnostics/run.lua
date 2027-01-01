@@ -1687,6 +1687,18 @@ CompatCase("wheel during a return delay a peek interrupted", function(fl, mode, 
     SettledInvariants(sim, label)
 end)
 
+CompatCase("reactive zoom treats the client's rounding residue as first person", function(fl, mode, label)
+    local sim = NewSim(fl, { cvarDelivery = mode })
+    sim:SetOption("reactiveZoom", true)
+    sim.camera.zoom = 3e-15
+    sim:Wheel(1); sim:Advance(1)
+    Check(near(sim:Zoom(), 0.05, 0.01), label .. ": leaves first person like the client", ("%.3f"):format(sim:Zoom()))
+    sim.camera.zoom = 3e-15
+    sim.env.CameraZoomIn(1)
+    Check(sim.ns.ReactiveZoom:GetStatus().target == nil, label .. ": nothing to animate at the near end")
+    sim:Advance(1); SettledInvariants(sim, label)
+end)
+
 local function RunCompat()
     Suite("compat", "Сумісність із клієнтом і бібліотеками пакета (AceDB, Gamepad UI, професії, відлуння CVar)")
     for _, case in ipairs(compatCases) do
