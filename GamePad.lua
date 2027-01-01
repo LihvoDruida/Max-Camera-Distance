@@ -30,8 +30,7 @@ local UnitIsDeadOrGhost = UnitIsDeadOrGhost
 -- the behaviour below has only been reasoned about and tested against Forever,
 -- and silently managing somebody's controller CVars on a client where that was
 -- never verified is worse than doing nothing. Compat.IS_FOREVER is the same
--- signal the rest of the addon uses, set from the Camelot TOC's Forever.lua
--- marker because Forever still reports the mainline project ID.
+-- signal the rest of the addon uses.
 local IS_FOREVER = Compat.IS_FOREVER and true or false
 GamePad.IS_SUPPORTED_FLAVOR = IS_FOREVER
 
@@ -75,13 +74,15 @@ GamePad.CVAR = CVAR
 -- ("Enable Gamepad UI (Alpha)"), and that toggle - not merely a connected
 -- controller - is what the player means by "I am playing on a gamepad".
 --
--- The CVar behind it is NOT documented anywhere public: the panel is alpha and
--- post-dates every CVar list we can check against. Hardcoding a guess would
--- fail silently, so the name is DISCOVERED at runtime from the candidates below
--- and, failing those, by scanning the client's own CVar table. GamePadEnable is
--- the last resort, which is also the correct answer on a client that has the
--- old gamepad support but no Gamepad UI.
+-- Blizzard_SettingsDefinitions_Shared/Gamepad.lua stores that checkbox in
+-- InputDeviceInterfaceStyle (Enum.InputDeviceInterfaceType: 0 = mouse and
+-- keyboard, 1 = gamepad). The name does not mention a gamepad, so the runtime
+-- scan below could never find it and the addon followed GamePadEnable, i.e. any
+-- connected controller. The other names and the scan remain for builds that
+-- name it differently; GamePadEnable is the last resort on a client that has
+-- the old gamepad support but no Gamepad UI.
 local UI_CVAR_CANDIDATES = {
+    "InputDeviceInterfaceStyle",
     "GamePadUIEnable",
     "gamePadUIEnable",
     "GamePadEnableUI",

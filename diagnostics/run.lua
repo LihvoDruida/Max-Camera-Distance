@@ -1582,6 +1582,24 @@ CompatCase("settings round trip with AceDB", function(fl, mode, label)
     SettledInvariants(sim2, label)
 end)
 
+CompatCase("Forever gamepad mode follows Enable Gamepad UI", function(fl, mode, label)
+    if not Emu.FLAVORS[fl].forever then return end
+    local sim = NewSim(fl, { cvarDelivery = mode })
+    local pad = sim.ns.GamePad
+    Check(pad:GetUICVarName() == "InputDeviceInterfaceStyle", label .. ": master switch found", tostring(pad:GetUICVarName()))
+    -- A controller alone (GamePadEnable) is not the gamepad interface.
+    sim:ExternalSetCVar("GamePadEnable", 1); sim:Advance(1)
+    Check(not pad:IsActive(), label .. ": inactive with the keyboard interface")
+    sim:Profile().gamePadAutoOpenConfig = false
+    sim:ExternalSetCVar("InputDeviceInterfaceStyle", 1); sim:Advance(1)
+    Check(pad:IsActive(), label .. ": active with the gamepad interface")
+    sim:SetOption("gamePadEnableShoulderOutOfCombat", true); sim:SetOption("gamePadEnableShoulderInCombat", true); sim:Advance(1)
+    Check((sim:GetCVarNumber("test_cameraOverShoulder") or 0) ~= 0, label .. ": shoulder camera runs")
+    sim:ExternalSetCVar("InputDeviceInterfaceStyle", 0); sim:Advance(1)
+    Check(not pad:IsActive() and sim:GetCVarNumber("test_cameraOverShoulder") == 0, label .. ": all off again")
+    CheckClean(sim, label)
+end)
+
 local function RunCompat()
     Suite("compat", "Сумісність із клієнтом і бібліотеками пакета (AceDB, Gamepad UI, професії, відлуння CVar)")
     for _, case in ipairs(compatCases) do
