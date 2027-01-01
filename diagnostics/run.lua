@@ -1699,6 +1699,28 @@ CompatCase("reactive zoom treats the client's rounding residue as first person",
     sim:Advance(1); SettledInvariants(sim, label)
 end)
 
+CompatCase("aura refreshes cost no camera work, real changes do", function(fl, mode, label)
+    local sim = NewSim(fl, { cvarDelivery = mode, restricted = Emu.FLAVORS[fl].modern })
+    sim:SetOption("autoMountZoom", true); sim:SetOption("mountZoomFactor", 33); sim:Advance(6)
+    local perf = sim.ns.Functions.perf
+    local before = perf.counts.cameraPasses or 0
+    for _ = 1, 30 do
+        sim:Fire("UNIT_AURA", "player", { isFullUpdate = false, updatedAuraInstanceIDs = { 7 } }); sim:Advance(0.2)
+    end
+    Check((perf.counts.cameraPasses or 0) == before, label .. ": duration refreshes are ignored",
+        tostring((perf.counts.cameraPasses or 0) - before))
+    -- The travel form aura appears and goes.
+    sim.world.auras[783] = true
+    sim:Fire("UNIT_AURA", "player", { isFullUpdate = false, addedAuras = { { spellId = 783 } } }); sim:Advance(4)
+    Check(near(sim:Zoom(), 33, 0.5), label .. ": a new aura counts", ("%.1f"):format(sim:Zoom()))
+    sim.world.auras[783] = nil
+    local payload = { isFullUpdate = false, removedAuraInstanceIDs = { 7 } }
+    if sim.modern then payload = Emu.Secret(payload) end
+    sim:Fire("UNIT_AURA", "player", payload); sim:Advance(6)
+    Check(not near(sim:Zoom(), 33, 0.5), label .. ": a removed aura counts, also with a secret payload", ("%.1f"):format(sim:Zoom()))
+    SettledInvariants(sim, label)
+end)
+
 CompatCase("settings search ignores letter case in every language", function(fl, mode, label)
     if mode ~= "sync" then return end
     for _, case in ipairs({ { "deDE", "ü", "Ü" }, { "frFR", "é", "É" }, { "ukUA", "камера", "КАМЕРА" } }) do

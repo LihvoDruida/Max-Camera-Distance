@@ -623,8 +623,18 @@ local UNIT_AURA_THROTTLE = 0.1
 local lastAuraHandledAt = 0
 local auraTrailingQueued = false
 
-eventHandlers.UNIT_AURA = function(event, unit)
-    if unit ~= "player" then return end
+-- Most UNIT_AURA events only refresh a duration or a stack count. Every client
+-- says so in updateInfo; the camera cares only about auras coming and going.
+-- Anything unreadable (secret while auras are restricted) counts as a change.
+local function OnlyRefreshesAuras(info)
+    if Compat.IsSecret(info) or type(info) ~= "table" or not Compat.CanAccessTable(info) then return false end
+    local full, added, removed = info.isFullUpdate, info.addedAuras, info.removedAuraInstanceIDs
+    if Compat.IsSecret(full) or Compat.IsSecret(added) or Compat.IsSecret(removed) then return false end
+    return full == false and added == nil and removed == nil
+end
+
+eventHandlers.UNIT_AURA = function(event, unit, updateInfo)
+    if unit ~= "player" or OnlyRefreshesAuras(updateInfo) then return end
 
     local now = (GetTime and GetTime()) or 0
     if now > 0 and (now - lastAuraHandledAt) < UNIT_AURA_THROTTLE then
