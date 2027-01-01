@@ -285,10 +285,12 @@ function UI:RowHeightFor(kind, text, gap)
     self.measure:SetWidth((kind == "toggle" or kind == "multiselect") and 425 or (kind == "header" and 380 or 485))
     self.measure:SetText(text)
     local textHeight = self.measure:GetStringHeight()
+    local compact = self.embeddedHost or self.pageKey ~= "overview" or self.search:GetText() ~= ""
     if kind == "description" then return max(38, textHeight + 23) end
     if kind == "header" then return max(36, textHeight + 22) + (gap or 0) end
-    if kind == "range" then return max(88, textHeight + 61) end
-    if kind == "select" or kind == "input" then return max(80, textHeight + 54) end
+    if kind == "range" then return max(compact and 80 or 88, textHeight + 61) end
+    if kind == "select" or kind == "input" then return max(compact and 70 or 80, textHeight + 54) end
+    if compact then return max(self.embeddedHost and 36 or 42, textHeight + 18) end
     return max(50, textHeight + 26)
 end
 
@@ -322,12 +324,14 @@ function UI:ShowDetails(row)
     if row and row == self.detailRow then return end
     self.detailRow = row
     self.detailTitle:SetText(row and clean(row.name) or L.UI_HELP_TITLE)
-    local text = row and row.desc or (L.UI_HELP_DESC .. "\n\n" .. L.UI_WHEEL_HINT)
+    local text = row and row.desc or (self.embeddedHost and L.UI_HELP_DESC or L.UI_HELP_DESC .. "\n\n" .. L.UI_WHEEL_HINT)
     if not row and self.pageKey == "overview" and self.search:GetText() == "" and self.summary then
-        text = self.summary .. "\n\n" .. text
+        text = self.embeddedHost and self.summary or self.summary .. "\n\n" .. text
     end
     if row and row.disabled then text = text .. "\n\n" .. L.UI_DISABLED end
-    if row and row.trail then text = text .. "\n\n" .. clean(row.trail) end
+    if row and row.trail and (self.search:GetText() ~= "" or self.pageKey == "overview") then
+        text = text .. "\n\n" .. clean(row.trail)
+    end
     self.detailText:SetText(text ~= "" and text or L.UI_HELP_DESC)
     self.detailChild:SetHeight(max(self.detailScroll:GetHeight(), self.detailText:GetStringHeight() + self.detailTitle:GetStringHeight() + 25))
     self.detailScroll:SetVerticalScroll(0)
@@ -596,6 +600,7 @@ function UI:CreateRow(kind)
             local current = UI:Evaluate(f.row.option, "get", f.row.info, slider:GetValue())
             local nextValue = normal((tonumber(current) or slider:GetValue()) + delta * step)
             f.syncing = true; slider:SetValue(nextValue); f.syncing = false
+            f:UpdateFill(nextValue)
             number:SetText(string.format("%g", nextValue))
             commit(nextValue)
         end)
@@ -854,24 +859,31 @@ function UI:Rebuild(resetScroll)
     local y = 0
     for index, row in ipairs(self.rows) do
         local kind = row.option.type
-        row.gap = (kind == "header" and index > 1) and SECTION_GAP or nil
+        row.gap = (kind == "header" and index > 1) and (self.embeddedHost and 8 or SECTION_GAP) or nil
         row.band = (kind == "header" and "header") or (row.option.mcdNotice and "notice") or nil
         local height = self:RowHeightFor(kind, row.name, row.gap)
         row.y, row.height = y, height
         y = y + height
     end
-    self.content:SetHeight(max(1, y))
-    if resetScroll then self.scroll:SetVerticalScroll(0)
-    else self.scroll:SetVerticalScroll(min(self.scroll:GetVerticalScroll(), max(0, y - self.scroll:GetHeight()))) end
-    self.scrollbar:SetMinMaxValues(0, max(0, y - self.scroll:GetHeight()))
-    self.scrollbar:SetValue(self.scroll:GetVerticalScroll())
-    shown(self.scrollbar, y > self.scroll:GetHeight())
     local title = L.UI_SEARCH_RESULTS
     if self.search:GetText() == "" then
         for _, page in ipairs(self.pages) do if page.key == self.pageKey then title = page.name end end
     end
     self.pageTitle:SetText(title)
     self.pageTitle:SetWidth(query == "" and 500 or 330)
+    local offset = max(52, self.pageTitle:GetStringHeight() + 28)
+    self.scroll:ClearAllPoints()
+    self.scroll:SetPoint("TOPLEFT", 10, -offset)
+    self.scroll:SetHeight(max(1, self.body:GetHeight() - offset - 14))
+    self.scrollbar:ClearAllPoints()
+    self.scrollbar:SetPoint("TOPRIGHT", -8, -offset - 3)
+    self.scrollbar:SetHeight(max(1, self.scroll:GetHeight() - 5))
+    self.content:SetHeight(max(1, y))
+    if resetScroll then self.scroll:SetVerticalScroll(0)
+    else self.scroll:SetVerticalScroll(min(self.scroll:GetVerticalScroll(), max(0, y - self.scroll:GetHeight()))) end
+    self.scrollbar:SetMinMaxValues(0, max(0, y - self.scroll:GetHeight()))
+    self.scrollbar:SetValue(self.scroll:GetVerticalScroll())
+    shown(self.scrollbar, y > self.scroll:GetHeight())
     local count = 0
     for _, row in ipairs(self.rows) do
         if row.option.type ~= "header" and row.option.type ~= "description" then count = count + 1 end
@@ -1021,22 +1033,24 @@ function UI:UpdateLabels()
 end
 
 function UI:ConfigureLayout(embedded)
-    self.window:SetSize(embedded and 790 or 1060, embedded and 670 or 720)
-    self.nav:SetHeight(embedded and 490 or 542)
+    self.window:SetSize(embedded and 790 or 1060, 720)
+    self.nav:SetHeight(542)
     shown(self.live, not embedded)
-    self.body:SetHeight(embedded and 350 or 583)
-    self.scroll:SetHeight(embedded and 284 or 517)
-    self.scrollbar:SetHeight(embedded and 279 or 512)
+    self.body:SetHeight(embedded and 464 or 583)
     self.inspector:ClearAllPoints()
     if embedded then
-        self.inspector:SetPoint("TOPLEFT", 225, -438)
-        self.inspector:SetSize(538, 171)
+        self.inspector:SetPoint("TOPLEFT", 225, -552)
+        self.inspector:SetSize(538, 107)
     else
         self.inspector:SetPoint("TOPLEFT", 776, -220)
         self.inspector:SetSize(266, 439)
     end
+    self.detailScroll:ClearAllPoints()
+    self.detailScroll:SetPoint("TOPLEFT", 16, embedded and -12 or -18)
+    self.detailText:ClearAllPoints()
+    self.detailText:SetPoint("TOPLEFT", self.detailTitle, "BOTTOMLEFT", 0, embedded and -8 or -18)
     local width = embedded and 506 or 234
-    self.detailScroll:SetSize(width, embedded and 135 or 402)
+    self.detailScroll:SetSize(width, embedded and 79 or 402)
     self.detailChild:SetWidth(width - 2)
     self.detailTitle:SetWidth(width - 2); self.detailText:SetWidth(width - 2)
     self.profile:ClearAllPoints(); self.profile:SetPoint("TOPRIGHT", embedded and -20 or -60, -25)
@@ -1077,7 +1091,7 @@ function UI:Create()
     self.search:SetScript("OnTextChanged", function() self.searchDelay = 0.14; self.dirty = true end)
     self.search:SetScript("OnEscapePressed", function(e) e:SetText(""); e:ClearFocus() end)
     self.search:SetScript("OnEnterPressed", function(e) e:ClearFocus() end)
-    self.searchHint = label(w, L.UI_SEARCH, 12, T.muted)
+    self.searchHint = label(self.search, L.UI_SEARCH, 12, T.muted)
     self.searchHint:SetPoint("LEFT", self.search, "LEFT", 10, 0)
     self.nav = CreateFrame("ScrollFrame", nil, w)
     self.nav:SetPoint("TOPLEFT", 19, -117); self.nav:SetSize(194, 490)
