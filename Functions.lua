@@ -1575,6 +1575,7 @@ local function NormalizeTargetYards(targetYards)
 end
 
 local function ApplyZoomCap(targetYards)
+    Functions._capApplied = true
     targetYards = NormalizeTargetYards(targetYards)
     local targetFactor = targetYards / CONVERSION_RATIO
 
@@ -5529,6 +5530,10 @@ function Functions:OnCVarUpdate(_, cvarName, value)
         if Functions:SmartZoomOwnsCap(db) then
             return
         end
+        -- While the client loads its saved CVars it reports the cap the last
+        -- session ended with, maybe a close activity's. Until this session has
+        -- applied its own cap, that is not the player choosing a Max Distance.
+        if not Functions._capApplied then return end
 
         local yards
 
