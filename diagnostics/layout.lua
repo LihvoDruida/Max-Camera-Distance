@@ -6,7 +6,8 @@ local Layout = {}
 Layout.__index = Layout
 local Metrics = require("font_metrics")
 
-local FONT_SIZES = { GameFontNormalLarge = 16, GameFontNormal = 12, GameFontNormalSmall = 10, GameFontHighlightSmall = 10 }
+local FONT_SIZES = { GameFontNormalHuge2 = 24, GameFontNormalHuge = 20, GameFontNormalLarge2 = 18, GameFontNormalLarge = 16,
+    GameFontNormalMed3 = 14, GameFontNormal = 12, GameFontNormalSmall = 10, GameFontHighlightSmall = 10 }
 Layout.LINE = 1.15 -- line height in em
 
 function Layout.New(sim, rootWidth, rootHeight)
@@ -17,7 +18,6 @@ end
 
 function Layout:FontSize(f)
     local a = f._args
-    if a.SetFontHeight then return a.SetFontHeight[1] end
     local object = a.SetFontObject and a.SetFontObject[1]
     return FONT_SIZES[type(object) == "string" and object or "GameFontNormal"] or 12
 end
@@ -148,6 +148,45 @@ end
 function Layout:Width(f) local r = self:Rect(f) return r.r - r.l end
 function Layout:Height(f) local r = self:Rect(f) return r.b - r.t end
 
+-- Two things the client does not promise an order for: textures that share a
+-- layer and sublevel, and clicks on overlapping frames of one level.
+function Layout:Ambiguities(root)
+    local found = {}
+    local function cross(a, b)
+        return a.l < b.r - 0.5 and b.l < a.r - 0.5 and a.t < b.b - 0.5 and b.t < a.b - 0.5
+    end
+    local function level(f) if f._level then return f._level end return f._parent and level(f._parent) + 1 or 1 end
+    local function walk(f)
+        if not f._shown then return end
+        local textures, frames = {}, {}
+        for c in pairs(f._children) do
+            if c._shown and c._type == "Texture" and c._layer ~= "HIGHLIGHT" then textures[#textures + 1] = c
+            elseif c._shown and c._type ~= "Texture" and c._type ~= "FontString" then
+                walk(c)
+                if c._type == "Button" or c._type == "CheckButton" or c._mouse then frames[#frames + 1] = c end
+            end
+        end
+        for i, a in ipairs(textures) do
+            for j = i + 1, #textures do
+                local b = textures[j]
+                if a._layer == b._layer and a._sublevel == b._sublevel and cross(self:Rect(a), self:Rect(b)) then
+                    found[#found + 1] = "textures share a layer (" .. a._layer .. ") in " .. tostring(f._origin)
+                end
+            end
+        end
+        for i, a in ipairs(frames) do
+            for j = i + 1, #frames do
+                local b = frames[j]
+                if level(a) == level(b) and cross(self:Rect(a), self:Rect(b)) then
+                    found[#found + 1] = "frames compete for clicks: " .. tostring(a._origin) .. " and " .. tostring(b._origin)
+                end
+            end
+        end
+    end
+    walk(root)
+    return found
+end
+
 -- Visible regions of a frame in drawing order, each with its clip rectangle.
 local LAYERS = { BACKGROUND = 1, BORDER = 2, ARTWORK = 3, OVERLAY = 4, HIGHLIGHT = 5 }
 function Layout:Collect(root)
@@ -175,7 +214,10 @@ function Layout:Collect(root)
         end
         table.sort(regions, function(a, b)
             local x, y = LAYERS[a._layer] or 3, LAYERS[b._layer] or 3
-            if x == y then return a._seq < b._seq end return x < y
+            if x ~= y then return x < y end
+            x, y = a._sublevel or 0, b._sublevel or 0
+            if x ~= y then return x < y end
+            return a._seq < b._seq
         end)
         for _, r in ipairs(regions) do
             out[#out + 1] = { kind = r._type == "Texture" and "texture" or "text", f = r, rect = self:Rect(r),

@@ -221,7 +221,7 @@ Scenario("client theme, compact overview and utility navigation", function(sim, 
     ui:SelectPage("reloadGroup")
     local actions = {}
     for _, row in ipairs(ui.rows) do actions[row.info[2] or "header"] = true end
-    Check(actions.quickStartHealer and actions.minimapButton and actions.languageOverride, label .. ": quick actions available")
+    Check(actions.quickStartHealer and actions.minimapButton and not actions.languageOverride, label .. ": quick actions available")
     ui.window:Hide()
     sim.env.Settings.OpenToCategory(1); sim:Advance(0.25)
     Check(not ui.live:IsShown() and ui.window:GetWidth() == 790, label .. ": embedded layout")
@@ -1638,6 +1638,42 @@ CompatCase("test builds and alternative TOC files", function(fl, mode, label)
     end
 end)
 
+CompatCase("the cap saved by the last session is not a new Max Distance", function(fl, mode, label)
+    local saved = NewSim(fl, { cvarDelivery = mode })
+    saved:SetOption("maxZoomFactor", 32)
+    local sim = Emu.New({ flavor = fl, cvarDelivery = mode, savedVariables = saved:Logout() })
+    local fire = sim.Fire
+    sim.Fire = function(self, event, ...)
+        -- The client reports its saved CVars while loading.
+        if event == "VARIABLES_LOADED" or event == "PLAYER_LOGIN" then fire(self, "CVAR_UPDATE", "cameraDistanceMaxZoomFactor", tostring(10 / self.ratio)) end
+        fire(self, event, ...)
+    end
+    sim:Login()
+    Check(near(sim:Profile().maxZoomFactor, 32, 0.1), label .. ": Max Distance kept", tostring(sim:Profile().maxZoomFactor))
+    sim:ExternalSetCVar("cameraDistanceMaxZoomFactor", 1.2); sim:Advance(1)
+    Check(near(sim:Profile().maxZoomFactor, 1.2 * sim.ratio, 0.1), label .. ": a later change in the game is adopted")
+    SettledInvariants(sim, label)
+end)
+
+CompatCase("title bar: close button and language menu", function(fl, mode, label)
+    local sim = NewSim(fl, { cvarDelivery = mode })
+    sim:Slash("config"); sim:Advance(0.3)
+    local ui = sim.ns.SettingsWindow
+    ui.languageButton:Click(); sim:Advance(0.1)
+    Check(ui.choices and ui.choices:IsShown(), label .. ": language list opens")
+    for _, b in ipairs(ui.choices.buttons) do if b:IsShown() and b.choiceKey == "deDE" then b:Click() break end end
+    sim:Advance(0.3)
+    Check(sim.ns.Locale:GetActiveLocale() == "deDE" and ui.languageButton.text:GetText() == "Deutsch", label .. ": language applied at once",
+        ui.languageButton.text:GetText())
+    Check(not ui.choices:IsShown(), label .. ": list closes")
+    -- Every state names its distance, never a raw profile key.
+    sim:SetOption("autoCombatZoom", true); sim:SetOption("indoorZoom", true); sim:SetIndoors(true); sim:Advance(1)
+    Check(not sim.ns.Config:BuildCameraSummaryText():find("ZoomFactor"), label .. ": summary is readable", sim.ns.Config:BuildCameraSummaryText())
+    ui.closeButton:Click(); sim:Advance(0.1)
+    Check(not ui.window:IsShown(), label .. ": X closes the window")
+    sim:SetIndoors(false); sim:Advance(8); SettledInvariants(sim, label)
+end)
+
 CompatCase("every slider can hold its default", function(fl, mode, label)
     local sim = NewSim(fl, { cvarDelivery = mode })
     sim:FindOption("maxZoomFactor")
@@ -1841,11 +1877,19 @@ local function LayoutProblems(layout, ui)
             list[#list + 1] = mine
         end
     end
+    for _, text in ipairs(layout:Ambiguities(ui.window)) do
+        if not seen[text] then seen[text] = true; found[#found + 1] = text end
+    end
     return found
 end
 
 local function RunLayout()
     Suite("layout", "Верстка вікна налаштувань: кожна сторінка × мова × клієнт × окреме вікно й панель гри")
+    -- Characters the game's Latin and Cyrillic fonts draw as an empty box.
+    for _, file in ipairs({ "Config.lua", "Functions.lua", "SettingsWindow.lua", "locale/enUS.lua", "locale/ukUA.lua", "locale/deDE.lua", "locale/frFR.lua" }) do
+        local code = Static.StripComments and Emu.ReadFile(ROOT .. "/" .. file):gsub("%-%-[^\n]*", "")
+        Check(not code:find("\194\183"), file .. ": no middle dot (missing in the game's fonts)")
+    end
     for _, fl in ipairs(Emu.FLAVOR_ORDER) do
         for _, language in ipairs({ "enUS", "ukUA", "deDE", "frFR", "zhCN" }) do
             for _, mode in ipairs({ "standalone", "embedded" }) do
@@ -1858,6 +1902,8 @@ local function RunLayout()
                 local ui = sim.ns.SettingsWindow
                 if mode == "embedded" then sim.env.Settings.OpenToCategory(1) else sim:Slash("config") end
                 sim:Advance(0.2)
+                Check(ui.navChild:GetHeight() <= ui.nav:GetHeight(), ("%s/%s/%s: the whole menu is visible"):format(fl, language, mode),
+                    ("%d > %d"):format(ui.navChild:GetHeight(), ui.nav:GetHeight()))
                 for _, page in ipairs(ui.pages) do
                     ui:SelectPage(page.key); sim:Advance(1.1)
                     local problems, guard = {}, 0

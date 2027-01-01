@@ -102,7 +102,7 @@ def render(out, *args):
                 layer.paste(art, (round(l), round(t)))
             else:  # a game texture: only the drop-down arrow and the scrollbar knob
                 cx, cy, s = (l + r) / 2, (t + b) / 2, (r - l) / 4
-                if "ScrollDown" in name:
+                if "ExpandArrow" in name:
                     draw.polygon([(cx - s, cy - s / 2), (cx + s, cy - s / 2), (cx, cy + s * 0.7)], fill=(230, 190, 90, 255))
         elif kind == "text":
             colour, size, justify, vertical = rgba(f[2]), float(f[3]), f[4], f[5]

@@ -458,8 +458,9 @@ function Emu.New(opts)
         end
     end
     function impl:GetText() return self._text or "" end
-    function impl:CreateTexture(name, layer)
+    function impl:CreateTexture(name, layer, _, sublevel)
         local r = sim:NewRegion("Texture", name, self)
+        r._sublevel = sublevel or 0
         r._layer = layer or "ARTWORK"
         return r
     end
@@ -639,6 +640,7 @@ function Emu.New(opts)
     env.UISpecialFrames = {}
     env.SlashCmdList = {}
     env.GameFontNormal, env.GameFontHighlight, env.GameFontHighlightSmall, env.GameFontNormalLarge = {}, {}, {}, {}
+    env.GameFontNormalMed3, env.GameFontNormalLarge2, env.GameFontNormalHuge, env.GameFontNormalHuge2 = {}, {}, {}, {}
     env.GameFontDisable, env.GameFontNormalSmall, env.ChatFontNormal = {}, {}, {}
     -- Shown popups by name. The client raises the experimental-camera warning
     -- whenever a test_* CVar is turned on; its Disable button resets them all.
