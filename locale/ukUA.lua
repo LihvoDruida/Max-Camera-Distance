@@ -53,7 +53,7 @@ L["DISABLED"] = "|cffff0000Вимкнено|r"
 -- Smart Zoom (Бій і маунт)
 -- ============================================================================
 L["COMBAT_SETTINGS"] = "Бойова камера"
-L["COMBAT_SETTINGS_WARNING"] = "|cffffd100Логіка системи:|r дистанція камери автоматично змінюється залежно від вашого стану.\n\n|cffffd100Пріоритет:|r |cffff5555Бій|r  >  |cff66ccffМаунт|r  >  |cffffffffЗвичайний стан|r"
+L["COMBAT_SETTINGS_WARNING"] = "|cffffd100Логіка системи:|r дистанція камери автоматично змінюється залежно від вашого стану.\n\n|cffffd100Пріоритет:|r |cffff5555Бій|r  >  Телепорт  >  Вікно NPC  >  Плавання  >  |cff66ccffМаунт|r  >  Рибалка  >  Місце  >  |cffffffffЗвичайний|r"
 
 -- Бій
 L["AUTO_ZOOM_COMBAT"] = "Автозум у бою"
@@ -711,6 +711,7 @@ L["UI_RETURN_DELAY"] = "Затримка повернення (секунди)"
 L["UI_FOREVER_GRAPHICS"] = "Графіка Forever"
 
 L["UI_YARDS"] = "ярди"
+L["UI_YARDS_SHORT"] = "ярд."
 L["CONTEXT_SCENARIO_CLASSIC"] = "Сценарії"
 
 -- /mcd perf
